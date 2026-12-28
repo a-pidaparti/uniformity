@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from closet.storage import new_id
+from closet.storage import CONTEXTS, new_id
 
 
 def now():
@@ -41,6 +41,10 @@ class Item(Base):
     photo_id: Mapped[str | None] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[str] = mapped_column(default=now)
+
+    @property
+    def contexts(self):
+        return [key for key in CONTEXTS if getattr(self, key)]
 
     @property
     def clean_count(self):

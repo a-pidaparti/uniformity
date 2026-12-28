@@ -3,9 +3,12 @@
 Private, single-user web app for a locally stored wardrobe. This build includes
 inventory, photos, manual rotation and crop, laundry status, and saved outfits.
 Inventory entries support searchable sizes and a quantity for identical garments.
+Search by name, tag, context (such as Gym or Lounge), brand, size or color.
+Choose Clean to limit results to items with at least one clean copy.
 For multiple copies, the number on the photo shows how many are clean. Mark
-one copy dirty or clean at a time, or clean every dirty copy of selected items
-in bulk. Mixed items appear in both filters and remain available for outfits.
+one copy dirty at a time. **Wash all dirty clothes** clears the entire active
+wardrobe’s laundry, including items hidden by filters. Archived items stay unchanged.
+Mixed items appear in both filters and remain available for outfits.
 Increasing quantity adds clean copies. Decreasing it removes clean copies first.
 New photos, including pasted images and replacements, go to the signed-in Codex
 CLI to identify the garment and generate a square catalog image on neutral gray.

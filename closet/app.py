@@ -16,18 +16,17 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from closet import codex, weather
 from closet.models import Draft, Item, Outfit, OutfitItem, Photo, now
 from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, process_upload, stage_variants
-from closet.storage import CATEGORIES, SLOTS, make_engine, new_id, write_transaction
+from closet.storage import CATEGORIES, CONTEXTS, SLOTS, make_engine, new_id, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
-CONTEXTS = ("work", "bar", "lounge", "gym", "other")
 templates.env.globals.update(categories=CATEGORIES, slots=SLOTS, contexts=CONTEXTS)
 
 
@@ -207,19 +206,21 @@ def create_app():
     def closet(request: Request, q: str = "", category: str = "", state: str = ""):
         with Session(engine) as db:
             query = select(Item).order_by(Item.created_at.desc(), Item.id)
-            if q.strip():
-                query = query.where(or_(*(
-                    field.icontains(q.strip(), autoescape=True)
-                    for field in (Item.name, Item.brand, Item.tags, Item.color, Item.size)
-                )))
+            term = q.strip()
+            if term:
+                matches = [field.icontains(term, autoescape=True)
+                           for field in (Item.name, Item.brand, Item.tags, Item.color, Item.size)]
+                matches.extend(getattr(Item, key) for key in CONTEXTS if term.casefold() in key)
+                query = query.where(or_(*matches))
             if category:
                 query = query.where(Item.category == category)
             query = query.where(Item.archived_at.is_not(None) if state == "archived" else Item.archived_at.is_(None))
             if state in {"clean", "dirty"}:
                 query = query.where(Item.dirty_count > 0 if state == "dirty" else Item.dirty_count < Item.quantity)
             items = db.scalars(query).all()
+            dirty_total = db.scalar(select(func.sum(Item.dirty_count)).where(Item.archived_at.is_(None))) or 0
         return templates.TemplateResponse(
-            request, "closet.html", dict(items=items, q=q, category=category, state=state)
+            request, "closet.html", dict(items=items, q=q, category=category, state=state, dirty_total=dirty_total)
         )
 
     @app.get("/api/closet")
@@ -236,7 +237,7 @@ def create_app():
                            brand=item.brand, color=item.color, size=item.size, tags=item.tags,
                            quantity=item.quantity, clean_count=item.clean_count,
                            dirty_count=item.dirty_count, availability=item.availability,
-                           contexts=[key for key in CONTEXTS if getattr(item, key)])
+                           contexts=item.contexts)
                       for item in items[:limit]],
             "next_offset": offset + limit if len(items) > limit else None,
         }
@@ -403,26 +404,26 @@ def create_app():
                 attach_photo(db, item, staged)
         return redirect("/")
 
+    @app.post("/laundry/wash-all")
+    def wash_all(request: Request):
+        with write_transaction(engine) as db:
+            db.execute(update(Item).where(Item.archived_at.is_(None), Item.dirty_count > 0)
+                       .values(dirty_count=0, revision=Item.revision + 1))
+        return redirect("/?" + request.url.query if request.url.query else "/")
+
     @app.post("/items/laundry")
     def laundry(request: Request, ids: Annotated[list[str], Form()], state: Annotated[str, Form()],
                 back: Annotated[str, Form()] = ""):
-        if state not in {"clean", "dirty", "clean_all"}:
-            raise HTTPException(422, "Choose clean or dirty.")
+        if state != "dirty" or len(set(ids)) != 1:
+            raise HTTPException(422, "Choose one item to mark dirty.")
         with write_transaction(engine) as db:
-            for item_id in set(ids):
-                item = load_row(db, Item, item_id)
-                if item.archived_at:
-                    raise HTTPException(409, "Restore the archived item before changing laundry status.")
-                if state == "clean_all":
-                    count = 0
-                elif state == "dirty":
-                    count = min(item.quantity, item.dirty_count + 1)
-                else:
-                    count = max(0, item.dirty_count - 1)
-                if count != item.dirty_count:
-                    item.dirty_count = count
-                    item.revision += 1
-        if back == "item" and len(ids) == 1:
+            item = load_row(db, Item, ids[0])
+            if item.archived_at:
+                raise HTTPException(409, "Restore the archived item before changing laundry status.")
+            if item.clean_count:
+                item.dirty_count += 1
+                item.revision += 1
+        if back == "item":
             return redirect(f"/items/{ids[0]}")
         return redirect("/?" + request.url.query if request.url.query else "/")
 

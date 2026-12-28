@@ -165,7 +165,7 @@ def suggest_outfit(items, occasion, pinned, context="", conditions=""):
             candidates = [item for item in candidates if item.id == pinned[slot]]
         choices[slot] = [
             {"id": item.id, "name": item.name, "size": item.size, "color": item.color,
-             "brand": item.brand, "subtype": item.subtype, "tags": item.tags}
+             "brand": item.brand, "subtype": item.subtype, "tags": item.tags, "contexts": item.contexts}
             for item in candidates
         ]
         ids = [item.id for item in candidates]

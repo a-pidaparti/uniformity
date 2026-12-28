@@ -46,12 +46,7 @@
     {% if detail %}<input type="hidden" name="back" value="item">{% endif %}
     {% if item.quantity > 1 %}
       <p>{{ item.clean_count }} clean · {{ item.dirty_count }} dirty · {{ item.quantity }} owned</p>
-      <button name="state" value="dirty" {% if not item.clean_count %}disabled{% endif %}>Mark 1 dirty</button>
-      <button name="state" value="clean" {% if not item.dirty_count %}disabled{% endif %}>Mark 1 clean</button>
-    {% elif item.dirty_count %}
-      <button name="state" value="clean">Mark clean</button>
-    {% else %}
-      <button name="state" value="dirty">Mark dirty</button>
     {% endif %}
+    <button name="state" value="dirty"{% if not item.clean_count %} disabled{% endif %}>Mark dirty</button>
   </form>
 {% endmacro %}

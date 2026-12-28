@@ -5,6 +5,7 @@ from uuid import uuid4
 from sqlalchemy import URL, create_engine, event
 from sqlalchemy.orm import Session
 
+CONTEXTS = ("work", "bar", "lounge", "gym", "other")
 CATEGORIES = {
     "shirt": "Shirts", "pants": "Pants", "shoes": "Shoes", "watch": "Watches"
 }

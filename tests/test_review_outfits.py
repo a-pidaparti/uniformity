@@ -117,12 +117,36 @@ class ReviewAndOutfits(unittest.TestCase):
             self.assertEqual(key in self.client.get("/outfits").text, clean > 0)
 
         check(3)
-        for state, clean in [("dirty", 2), ("clean", 3), ("clean", 3), ("dirty", 2), ("dirty", 1),
-                             ("dirty", 0), ("dirty", 0), ("clean", 1), ("clean_all", 3)]:
-            response = self.client.post("/items/laundry?q=Tee", data={"ids": [key, key], "state": state})
+        for clean in (2, 1, 0, 0):
+            response = self.client.post("/items/laundry?q=Tee", data={"ids": key, "state": "dirty"})
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.url.params["q"], "Tee")
             check(clean)
+        self.assertIn('value="dirty" disabled>Mark dirty', response.text)
+        self.assertNotIn("Mark clean", response.text)
+        self.assertNotIn('value="clean">Mark', self.client.get(path).text)
+        self.client.post("/laundry/wash-all")
+        check(3)
+
+    def test_wash_all_across_filters(self):
+        keys = {}
+        for name in ("Tee", "Polo", "Old"):
+            self.client.post("/items", data={"name": name, "category": "shirt", "quantity": 2})
+            key = self.client.get("/?q=" + name).text.split('href="/items/')[2].split('"')[0]
+            keys[name] = key
+            self.client.post("/items/laundry", data={"ids": key, "state": "dirty"})
+        self.client.post("/items/laundry", data={"ids": keys["Polo"], "state": "dirty"})
+        old = "/items/" + keys["Old"]
+        self.client.post(old + "/membership", data={"action": "archive", "revision": 2})
+        page = self.client.get("/?q=Tee").text
+        self.assertIn("Wash all dirty clothes (3)", page)
+        self.assertNotIn('type="checkbox"', page)
+        washed = self.client.post("/laundry/wash-all?q=Tee")
+        self.assertEqual(washed.url.params["q"], "Tee")
+        self.assertNotIn("Wash all", washed.text)
+        self.assertEqual(self.client.get("/").text.count("2 clean · 0 dirty · 2 owned"), 2)
+        restored = self.client.post(old + "/membership", data={"action": "restore", "revision": 3})
+        self.assertIn("1 clean · 1 dirty · 2 owned", restored.text)
 
     def test_resize_and_archive_laundry(self):
         fields = {"name": "Tee", "category": "shirt"}
@@ -131,21 +155,42 @@ class ReviewAndOutfits(unittest.TestCase):
         key = page.split('href="/items/')[2].split('"')[0]
         path = "/items/" + key
         laundry = {"ids": key, "state": "dirty", "back": "item"}
-        self.assertIn("Mark clean", self.client.post("/items/laundry", data=laundry).text)
+        self.assertIn('value="dirty" disabled>Mark dirty', self.client.post("/items/laundry", data=laundry).text)
         page = self.client.post(path, data=dict(fields, quantity=3, revision=2)).text
         self.assertIn("2 clean · 1 dirty · 3 owned", page)
         self.client.post("/items/laundry", data=laundry)
         page = self.client.post(path, data=dict(fields, quantity=1, revision=4)).text
-        self.assertIn("Mark clean", page)
+        self.assertIn('value="dirty" disabled>Mark dirty', page)
         self.client.post(path + "/membership", data={"action": "archive", "revision": 5})
         self.assertEqual(self.client.post("/items/laundry", data=laundry).status_code, 409)
 
+    def test_inventory_context_search(self):
+        contexts = ["work", "bar", "gym", "lounge", "other"]
+        self.client.post("/items", data={"name": "Chinos", "category": "pants"})
+        self.client.post("/items", data={"name": "Tank", "category": "shirt", "quantity": 2,
+                                          "contexts": contexts, "tags": "breathable"})
+        for term in [*contexts, "  GYM ", "Loun", "breathable"]:
+            page = self.client.get("/", params={"q": term, "state": "clean"}).text
+            self.assertIn("Tank</a>", page)
+            self.assertNotIn("Chinos</a>", page)
+        key = page.split('href="/items/')[2].split('"')[0]
+        for remaining in (1, 0):
+            self.client.post("/items/laundry", data={"ids": key, "state": "dirty"})
+            self.assertEqual("Tank</a>" in self.client.get("/?q=gym&state=clean").text, remaining > 0)
+            self.assertIn("Tank</a>", self.client.get("/?q=lounge&state=dirty").text)
+        self.assertNotIn("Tank</a>", self.client.get("/?q=gym&category=pants").text)
+        washed = self.client.post("/laundry/wash-all?q=gym&state=clean")
+        self.assertIn("Tank</a>", washed.text)
+
     def test_contexts_and_private_inventory(self):
         self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black",
+                                          "brand": "BrandExample", "tags": "TagExample", "size": "XL",
                                           "contexts": ["work", "lounge"]})
         inventory = self.client.get("/").text
         self.assertIn("Denim jacket", inventory)
-        self.assertNotIn("Black", inventory)
+        self.assertIn("<p>XL</p>", inventory)
+        for value in ("Black", "BrandExample", "TagExample", "Lounge"):
+            self.assertNotIn(value, inventory)
         url = "/api/closet"
         headers = {"Authorization": "Bearer first"}
         self.assertEqual(self.client.get(url, headers=headers).status_code, 401)
@@ -197,11 +242,13 @@ class ReviewAndOutfits(unittest.TestCase):
             ids[category] = key
             self.upload(key)
             self.client.post("/review/" + key + "/approve", data={"name": category, "category": category})
+        self.client.post("/items/" + ids["shirt"] + "/context", data={"context": "work"})
         with patch("closet.weather.forecast") as provider, patch("closet.codex.run_codex") as cli:
             cli.return_value = dict(ids, layer=None, watch=None, why="Appropriate for the setting.")
             self.client.post("/outfits/suggest", data={"context": " "})
             provider.assert_not_called()
             self.assertNotIn("wearing_context", cli.call_args.args[3])
+            self.assertIn('"contexts": ["work"]', cli.call_args.args[3])
             self.assertEqual(self.client.post("/outfits/suggest", data={"context": "x" * 501}).status_code, 422)
             for conditions in ("Cold rain", "Hot and dry"):
                 provider.return_value = {"conditions": conditions, "location": "Private city", "date": "2026-12-28"}
