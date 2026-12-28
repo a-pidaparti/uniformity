@@ -32,6 +32,9 @@ class Item(Base):
     quantity: Mapped[int] = mapped_column(default=1)
     work: Mapped[bool] = mapped_column(default=False)
     bar: Mapped[bool] = mapped_column(default=False)
+    lounge: Mapped[bool] = mapped_column(default=False)
+    gym: Mapped[bool] = mapped_column(default=False)
+    other: Mapped[bool] = mapped_column(default=False)
     dirty: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))

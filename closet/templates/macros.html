@@ -19,6 +19,19 @@
       <option value="{{ key }}" {% if values.category == key %}selected{% endif %}>{{ label }}</option>
     {% endfor %}
   </select></label>
+  <fieldset class="contexts">
+    <legend>Contexts</legend>
+    {% if values.id %}<input type="hidden" name="contexts" value="">{% endif %}
+    <div>
+      {% for key in contexts %}
+        <label>
+          <input type="checkbox" name="contexts" value="{{ key }}"{% if values[key] %} checked{% endif %}>
+          <span>{{ key|title }}</span>
+        </label>
+      {% endfor %}
+    </div>
+    {% if values.id %}<p role="status"></p>{% endif %}
+  </fieldset>
   <div class="fields">
     {% for key, limit in limits.items() if key != 'name' %}
       <label>{{ key|capitalize }}<input name="{{ key }}" value="{{ values[key]|default('') }}" maxlength="{{ limit }}"></label>

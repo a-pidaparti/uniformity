@@ -1,0 +1,20 @@
+# Private wardrobes and local databases
+/data/
+/test-wardrobe/
+/wardrobe/
+*.sqlite*
+*.db
+*.db-*
+
+# Local configuration, worker jobs and logs
+.venv/
+.env
+.env.*
+*.env
+*.log
+
+# Python and macOS
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store

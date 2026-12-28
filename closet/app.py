@@ -27,7 +27,8 @@ from closet.storage import CATEGORIES, SLOTS, make_engine, new_id, write_transac
 
 PACKAGE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
-templates.env.globals.update(categories=CATEGORIES, slots=SLOTS)
+CONTEXTS = ("work", "bar", "lounge", "gym", "other")
+templates.env.globals.update(categories=CATEGORIES, slots=SLOTS, contexts=CONTEXTS)
 
 
 def load_row(db, model, row_id):
@@ -108,11 +109,16 @@ def item_values(
     tags: Annotated[str, Form(max_length=ITEM_LIMITS["tags"])] = "",
     notes: Annotated[str, Form(max_length=2000)] = "",
     quantity: Annotated[int | None, Form(ge=1, le=MAX_QUANTITY)] = None,
+    contexts: Annotated[list[str], Form()] = [],
 ):
     if category not in CATEGORIES:
         raise HTTPException(422, "Choose a clothing category.")
     values = dict(name=validate_name(name), category=category, brand=brand.strip(), size=size.strip(),
                   color=color.strip(), subtype=subtype.strip(), tags=tags.strip(), notes=notes.strip())
+    if contexts:
+        if any(key and key not in CONTEXTS for key in contexts):
+            raise HTTPException(422, "Unknown context.")
+        values.update({key: key in contexts for key in CONTEXTS})
     if quantity is not None:
         values["quantity"] = quantity
     return values
@@ -229,18 +235,20 @@ def create_app():
             "items": [dict(id=item.id, name=item.name, category=item.category, subtype=item.subtype,
                            brand=item.brand, color=item.color, size=item.size, tags=item.tags,
                            quantity=item.quantity, availability=item.availability,
-                           contexts=[key for key in ("work", "bar") if getattr(item, key)])
+                           contexts=[key for key in CONTEXTS if getattr(item, key)])
                       for item in items[:limit]],
             "next_offset": offset + limit if len(items) > limit else None,
         }
 
     @app.post("/items/{item_id}/context")
-    def toggle_context(item_id: str, context: Annotated[str, Form()]):
-        if context not in ("work", "bar"):
+    def toggle_context(item_id: str, context: Annotated[str, Form()],
+                       selected: Annotated[bool | None, Form()] = None):
+        if context not in CONTEXTS:
             raise HTTPException(422, "Unknown context.")
         with write_transaction(engine) as db:
             item = load_row(db, Item, item_id)
-            selected = not getattr(item, context)
+            if selected is None:
+                selected = not getattr(item, context)
             setattr(item, context, selected)
         return {"selected": selected}
 

@@ -95,7 +95,8 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertNotIn(ids["shirt"], self.client.get("/outfits/new").text)
 
     def test_contexts_and_private_inventory(self):
-        self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black"})
+        self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black",
+                                          "contexts": ["work", "lounge"]})
         url = "/api/closet"
         headers = {"Authorization": "Bearer first"}
         self.assertEqual(self.client.get(url, headers=headers).status_code, 401)
@@ -103,15 +104,16 @@ class ReviewAndOutfits(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 401)
             self.assertEqual(self.client.get(url, headers={"Authorization": "Bearer second"}).status_code, 401)
             item = self.client.get(url, headers=headers).json()["items"][0]
-            endpoint = "/items/" + item["id"] + "/context"
-            for context in ("work", "bar"):
-                self.assertTrue(self.client.post(endpoint, data={"context": context}).json()["selected"])
-            page = self.client.get("/").text
-            self.assertEqual(page.count('aria-pressed="true"'), 2)
-            self.assertEqual(page.count('/static/context.js'), 1)
-            self.client.post(endpoint, data={"context": "work"})
+            self.assertEqual(item["contexts"], ["work", "lounge"])
+            path = "/items/" + item["id"]
+            endpoint = path + "/context"
+            self.assertNotIn('class="contexts"', self.client.get("/").text)
+            self.assertEqual(self.client.get("/items/new").text.count('type="checkbox" name="contexts"'), 5)
+            self.client.post(endpoint, data={"context": "bar", "selected": "true"})
+            self.client.post(endpoint, data={"context": "work", "selected": "false"})
+            self.assertIn('value="bar" checked', self.client.get(path).text)
             results = self.client.get(url, headers=headers, params={"color": "black", "name": "jacket"}).json()
-            self.assertEqual(results["items"][0]["contexts"], ["bar"])
+            self.assertEqual(results["items"][0]["contexts"], ["bar", "lounge"])
             self.assertEqual(self.client.get(url, headers=headers, params={"color": "red"}).json()["items"], [])
             self.assertEqual(self.client.post(endpoint, data={"context": "dirty"}).status_code, 422)
 

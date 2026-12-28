@@ -37,12 +37,6 @@
           <div class="card-meta"><span>{{ categories[item.category] }}</span><span class="status {{ item.availability|lower }}">{{ item.availability }}</span></div>
           <h2><a href="/items/{{ item.id }}">{{ item.name }}</a> · ×{{ item.quantity }}</h2>
           {% if item.brand or item.color or item.size %}<p>{{ [item.brand, item.color, item.size]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
-          <div class="card-actions" data-context="/items/{{ item.id }}/context">
-            {% for context in ('work', 'bar') %}
-              <button type="button" value="{{ context }}" aria-pressed="{{ item[context]|lower }}">{{ context|title }}</button>
-            {% endfor %}
-            <span role="status"></span>
-          </div>
           {% if not item.archived_at %}
             <div class="card-actions">
               <form action="/items/laundry" method="post">
@@ -63,5 +57,4 @@
 {% else %}
   <div class="empty"><h2>Your closet is empty</h2><p>Add a shirt, pair of pants, shoes, or watch to get started.</p><a href="/items/new">Add your first item</a></div>
 {% endif %}
-<script src="/static/context.js" defer></script>
 {% endblock %}

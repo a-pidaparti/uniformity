@@ -32,6 +32,7 @@
       </div>
     </section>
     <script src="/static/item.js?v=6" defer></script>
+    {% if item %}<script src="/static/context.js?v=2" defer></script>{% endif %}
     {{ garment_fields(item or {}, item.quantity if item else 1) }}
     <button class="primary" type="submit">{{ 'Save changes' if item else 'Add to closet' }}</button>
   </form>

@@ -146,7 +146,27 @@ button:disabled { opacity: 0.65; cursor: default; }
 #drafts { margin-top: 1rem; }
 #uploads p { margin-top: 0.4rem; }
 
-[data-context] button[aria-pressed="true"] { color: white; background: #235b95; }
-[data-context] button[value="bar"][aria-pressed="true"] { background: #813b79; }
-[data-context] button[aria-pressed="true"]::before { content: "✓ "; }
+.contexts { min-width: 0; margin: 0; padding: 0; border: 0; }
+.contexts legend { padding: 0; font-size: 0.88rem; }
+.contexts > div { display: flex; flex-wrap: wrap; column-gap: 0.4rem; }
+.contexts label { position: relative; display: flex; align-items: center; min-height: 2.5rem; cursor: pointer; }
+.contexts input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.contexts [value="work"] + span { --tag: #91c5ff; }
+.contexts [value="bar"] + span { --tag: #ef9fc7; }
+.contexts [value="lounge"] + span { --tag: #c6adfa; }
+.contexts [value="gym"] + span { --tag: #83deb0; }
+.contexts [value="other"] + span { --tag: #edc17a; }
+.contexts span {
+  display: flex; align-items: center; gap: 0.36rem; padding: 0.15rem 0.5rem;
+  font-size: 0.8rem; border: 1px solid color-mix(in srgb, var(--tag) 30%, var(--card));
+  border-radius: 0.32rem; background: color-mix(in srgb, var(--tag) 7%, var(--card)); color: #c6ccc8;
+}
+.contexts span::before { content: ""; width: 0.48rem; height: 0.48rem; border-radius: 50%; background: var(--tag); opacity: 0.7; }
+.contexts input:checked + span { background: var(--tag); border-color: var(--tag); color: #141917; }
+.contexts input:checked + span::before {
+  height: 0.68rem; width: 0.38rem; margin-inline: 0.05rem; opacity: 1;
+  border: solid currentColor; border-width: 0 2px 2px 0; border-radius: 0; transform: translateY(-1px) rotate(45deg);
+}
+.contexts input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+.contexts input:disabled + span { cursor: wait; }
 #preview:empty { display: none; }
