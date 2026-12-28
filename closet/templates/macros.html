@@ -1,11 +1,31 @@
-{% macro photo(item, variant='thumb') %}
+{% macro photo(item, variant='thumb', inventory=false) %}
   <div class="photobox">
+    {% if inventory and item.quantity > 1 %}
+      <span class="clean-count" title="{{ item.clean_count }} clean of {{ item.quantity }} owned">({{ item.clean_count }})<span class="visually-hidden"> clean of {{ item.quantity }} owned</span></span>
+    {% endif %}
     {% if item.photo_id %}
       <img src="/media/{{ item.photo_id }}/{{ variant }}" alt="{{ item.name }}" loading="lazy">
     {% else %}
       <span>No photo</span>
     {% endif %}
   </div>
+{% endmacro %}
+
+{% macro laundry_status(item) %}
+  {% if not item.archived_at and item.clean_count and item.dirty_count %}
+    <span class="status dirty">{{ item.dirty_count }} dirty</span>
+  {% else %}
+    <span class="status {{ item.availability|lower }}">{{ item.availability }}</span>
+  {% endif %}
+{% endmacro %}
+
+{% macro laundry_buttons(item) %}
+  {% if item.clean_count %}
+    <button name="state" value="dirty">Mark {{ 'one ' if item.quantity > 1 }}dirty</button>
+  {% endif %}
+  {% if item.dirty_count %}
+    <button name="state" value="clean">Mark {{ 'one ' if item.quantity > 1 }}clean</button>
+  {% endif %}
 {% endmacro %}
 
 {# ponytail: both forms use the server's field lengths and upload formats. #}

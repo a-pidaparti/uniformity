@@ -18,6 +18,7 @@ class Item(Base):
     __tablename__ = "item"
     __table_args__ = (
         CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch')"),
+        CheckConstraint("dirty_count BETWEEN 0 AND quantity"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -35,17 +36,34 @@ class Item(Base):
     lounge: Mapped[bool] = mapped_column(default=False)
     gym: Mapped[bool] = mapped_column(default=False)
     other: Mapped[bool] = mapped_column(default=False)
-    dirty: Mapped[bool] = mapped_column(default=False)
+    dirty_count: Mapped[int] = mapped_column(default=0)
+    last_dirty_at: Mapped[str | None]
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[str] = mapped_column(default=now)
 
     @property
+    def clean_count(self):
+        return self.quantity - self.dirty_count
+
+    def mark_copy(self, *, dirty: bool):
+        if dirty:
+            if not self.clean_count:
+                return
+            self.dirty_count += 1
+            self.last_dirty_at = now()
+        else:
+            if not self.dirty_count:
+                return
+            self.dirty_count -= 1
+        self.revision += 1
+
+    @property
     def availability(self):
         if self.archived_at:
             return "Archived"
-        return "Dirty" if self.dirty else "Clean"
+        return "Clean" if self.clean_count else "Dirty"
 
 
 class Draft(Base):
