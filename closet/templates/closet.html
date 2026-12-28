@@ -36,7 +36,7 @@
         <a href="/items/{{ item.id }}" class="inventory-photo">
           {{ photo(item) }}
           {% if item.quantity > 1 %}
-            <span class="clean-count" title="{{ item.clean_count }} of {{ item.quantity }} clean" aria-hidden="true">({{ item.clean_count }})</span>
+            <span class="clean-count" title="{{ item.clean_count }} of {{ item.quantity }} clean" aria-hidden="true">{{ item.clean_count }}</span>
           {% endif %}
         </a>
         <div class="card-info">

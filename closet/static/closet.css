@@ -60,7 +60,8 @@ button:hover, .button:hover { background: #292e2b; }
 .card { overflow: hidden; scroll-margin-top: 1rem; }
 .inventory-photo { display: block; position: relative; text-decoration: none; }
 .clean-count {
-  position: absolute; top: 0.5rem; left: 0.5rem; padding: 0.18rem 0.55rem;
+  position: absolute; top: 0.5rem; left: 0.5rem; padding: 0.1rem 0.42rem;
+  font-size: 0.8125rem;
   color: white; background: #101713e6; border: 1px solid #ffffff40; border-radius: 1rem;
   font-weight: 700; font-variant-numeric: tabular-nums;
 }

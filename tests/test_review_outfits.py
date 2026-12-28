@@ -110,7 +110,7 @@ class ReviewAndOutfits(unittest.TestCase):
         def check(clean):
             item = inventory()
             self.assertEqual((item["quantity"], item["clean_count"], item["dirty_count"]), (3, clean, 3 - clean))
-            self.assertIn(f">({clean})</span>", self.client.get("/").text)
+            self.assertIn(f'aria-hidden="true">{clean}</span>', self.client.get("/").text)
             self.assertIn(f"{clean} clean · {3 - clean} dirty · 3 owned", self.client.get(path).text)
             self.assertEqual(key in self.client.get("/?state=clean").text, clean > 0)
             self.assertEqual(key in self.client.get("/?state=dirty").text, clean < 3)
