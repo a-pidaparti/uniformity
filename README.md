@@ -11,13 +11,24 @@ from the original photo. Uncheck suggestions for manual entry. Bulk photos appea
 for review as they finish. You can approve one while the next is processing.
 Outfit suggestions, item details and photo adjustments use the desktop Codex CLI with
 GPT-6 Luna at low reasoning effort. The outfit action sends clean item details,
-the outfit name and notes. The photo action sends a resized copy of the selected
+pinned pieces and optional wearing context. The photo action sends a resized copy of the selected
 image. Review suggestions before saving. These actions use the signed-in ChatGPT
 account and consume plan limits.
 
 Bulk add uploads one garment per image. Review holds pending photos until
 approval. Use the outfit builder to add optional wearing context and check
 the local forecast from Open-Meteo. The forecast and context are temporary.
+
+## Read-only inventory
+
+Set a unique random CLOSET_QUERY_TOKEN in .venv/compose.env for the main wardrobe.
+The endpoint is disabled without a token. For a ChatGPT Action, import
+[closet-api.yaml](closet-api.yaml), replace the server URL with an HTTPS endpoint
+reachable by ChatGPT, and set API key authentication to Bearer with that token.
+The private Tailnet address needs a reachable gateway for this connection.
+Use separate tokens per wardrobe. The token grants access to the whole active
+inventory. Ask “Which black jackets do I own?” after adding a black jacket.
+Use next_offset to request another page. Pending and archived items are excluded.
 
 ## Homebase containers
 

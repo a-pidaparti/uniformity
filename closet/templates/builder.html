@@ -1,15 +1,11 @@
 {% extends 'base.html' %}
 {% from 'macros.html' import photo %}
-{% block title %}{{ outfit.name if outfit else 'Build outfit' }} · Closet{% endblock %}
+{% block title %}Outfits · Closet{% endblock %}
 {% block content %}
-<a class="back" href="/outfits">← Outfits</a>
-<header class="heading"><h1>{{ outfit.name if outfit else 'Build outfit' }}</h1></header>
-<form action="{{ '/outfits/' ~ outfit.id if outfit else '/outfits' }}" method="post" class="form-stack">
-  {% if outfit %}<input type="hidden" name="revision" value="{{ outfit.revision }}">{% endif %}
-  <div class="panel fields">
-    <label>Outfit name<input name="name" value="{{ outfit.name if outfit else '' }}" maxlength="120" required></label>
-    <label>Notes<input name="notes" value="{{ outfit.notes if outfit else '' }}" maxlength="2000"></label>
-  </div>
+<header class="heading"><h1>Outfits</h1><a href="/outfits/saved">Previous outfits</a></header>
+<form class="form-stack">
+  <div class="panel outfit-grid" id="preview" aria-label="Selected garments"></div>
+  <button type="button" id="reset-outfit">Start over</button>
   <div class="panel form-stack">
     <label>Where will you wear it?
       <input name="context" maxlength="500" placeholder="Outdoor wedding on grass, cocktail attire">
@@ -27,21 +23,17 @@
   </div>
   <script src="/static/outfit.js" defer></script>
   {% for slot, (label, category, required) in slots.items() %}
-    {% set active = selected.get(slot) %}
     {% set candidates = eligible|selectattr('category','equalto',category)|list %}
     <fieldset class="panel picker">
       <legend>{{ label }}{% if not required %} <small>Optional</small>{% endif %}</legend>
-      {% if active and active.availability != 'Clean' %}
-        <label class="unavailable"><input type="radio" name="{{ slot }}" value="{{ active.id }}" checked> {{ active.name }} · {{ active.availability }}</label>
-      {% endif %}
       {% if not required %}
-        <label class="unavailable"><input type="radio" name="{{ slot }}" value="" {% if not active %}checked{% endif %}> Skip {{ label|lower }}</label>
+        <label class="unavailable"><input type="radio" name="{{ slot }}" value="" checked> Skip {{ label|lower }}</label>
       {% endif %}
       {% if candidates %}
         <div class="picks">
           {% for item in candidates %}
             <label class="pick">
-              <input type="radio" name="{{ slot }}" value="{{ item.id }}" {% if required %}required{% endif %} {% if active and active.id == item.id %}checked{% endif %}>
+              <input type="radio" name="{{ slot }}" value="{{ item.id }}" {% if required %}required{% endif %} >
               {{ photo(item) }}<span>{{ item.name }}{% if item.size %} · {{ item.size }}{% endif %}</span>
             </label>
           {% endfor %}
@@ -51,12 +43,5 @@
       {% endif %}
     </fieldset>
   {% endfor %}
-  <button class="primary" type="submit">Save outfit</button>
 </form>
-{% if outfit %}
-<form class="delete-form" action="/outfits/{{ outfit.id }}/delete" method="post">
-  <input type="hidden" name="revision" value="{{ outfit.revision }}">
-  <details><summary>Delete outfit</summary><button type="submit" class="danger">Confirm delete</button></details>
-</form>
-{% endif %}
 {% endblock %}

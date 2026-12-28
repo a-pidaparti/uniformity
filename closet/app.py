@@ -1,3 +1,4 @@
+from secrets import compare_digest
 from contextlib import asynccontextmanager, contextmanager
 from io import BytesIO
 import os
@@ -10,12 +11,12 @@ from urllib.parse import urlsplit
 
 from alembic import command
 from alembic.config import Config
-from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile, Query
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -117,49 +118,6 @@ def item_values(
     return values
 
 
-def outfit_values(
-    name: Annotated[str, Form(max_length=120)],
-    notes: Annotated[str, Form(max_length=2000)] = "",
-    shirt: Annotated[str, Form()] = "",
-    pants: Annotated[str, Form()] = "",
-    shoes: Annotated[str, Form()] = "",
-    watch: Annotated[str, Form()] = "",
-    layer: Annotated[str, Form()] = "",
-):
-    picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch, layer=layer)
-    return validate_name(name), notes.strip(), picks
-
-
-def current_picks(db, outfit_id):
-    entries = db.execute(
-        select(OutfitItem.slot, Item)
-        .join(Item, Item.id == OutfitItem.item_id)
-        .where(OutfitItem.outfit_id == outfit_id)
-    )
-    return {slot: item for slot, item in entries}
-
-
-def replace_picks(db, outfit_id, picks, previous):
-    chosen = [item_id for item_id in picks.values() if item_id]
-    if len(set(chosen)) != len(chosen):
-        raise HTTPException(422, "Choose a different item for each slot.")
-    for slot, (label, category, required) in SLOTS.items():
-        item_id = picks[slot]
-        if not item_id:
-            if required:
-                raise HTTPException(422, f"Choose an item for {label.lower()}.")
-            continue
-        if slot in previous and previous[slot].id == item_id:
-            continue
-        item = db.get(Item, item_id)
-        if not item or item.category != category or item.availability != "Clean":
-            raise HTTPException(409, f"The selected item for {label.lower()} is unavailable. Reopen the outfit and choose again.")
-    db.execute(delete(OutfitItem).where(OutfitItem.outfit_id == outfit_id))
-    for slot, item_id in picks.items():
-        if item_id:
-            db.add(OutfitItem(outfit_id=outfit_id, slot=slot, item_id=item_id))
-
-
 def create_app():
     root = Path(os.environ.get("CLOSET_DATA_DIR", "data")).resolve()
     media = root / "media"
@@ -201,6 +159,12 @@ def create_app():
             expected_origin = f"http://{host}"
         elif host != parsed.netloc:
             return JSONResponse({"detail": "Invalid host."}, 400)
+        if request.url.path == "/api/closet" and request.method == "GET":
+            token = os.environ.get("CLOSET_QUERY_TOKEN", "")
+            auth = request.headers.getlist("authorization")
+            if not token or len(auth) != 1 or not compare_digest(auth[0].encode(), f"Bearer {token}".encode()):
+                return JSONResponse({"detail": "Access denied."}, 401)
+            return await call_next(request)
         if owner and request.headers.getlist("tailscale-user-login") != [owner]:
             return JSONResponse({"detail": "Access denied."}, 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -251,6 +215,34 @@ def create_app():
         return templates.TemplateResponse(
             request, "closet.html", dict(items=items, q=q, category=category, state=state)
         )
+
+    @app.get("/api/closet")
+    def inventory(name: str = "", category: str = "", color: str = "",
+                  offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)):
+        query = select(Item).where(Item.archived_at.is_(None)).order_by(Item.created_at.desc(), Item.id)
+        for field, value in ((Item.name, name), (Item.category, category), (Item.color, color)):
+            if value.strip():
+                query = query.where(field.icontains(value.strip(), autoescape=True))
+        with Session(engine) as db:
+            items = db.scalars(query.offset(offset).limit(limit + 1)).all()
+        return {
+            "items": [dict(id=item.id, name=item.name, category=item.category, subtype=item.subtype,
+                           brand=item.brand, color=item.color, size=item.size, tags=item.tags,
+                           quantity=item.quantity, availability=item.availability,
+                           contexts=[key for key in ("work", "bar") if getattr(item, key)])
+                      for item in items[:limit]],
+            "next_offset": offset + limit if len(items) > limit else None,
+        }
+
+    @app.post("/items/{item_id}/context")
+    def toggle_context(item_id: str, context: Annotated[str, Form()]):
+        if context not in ("work", "bar"):
+            raise HTTPException(422, "Unknown context.")
+        with write_transaction(engine) as db:
+            item = load_row(db, Item, item_id)
+            selected = not getattr(item, context)
+            setattr(item, context, selected)
+        return {"selected": selected}
 
     @app.get("/items/new")
     def new_item(request: Request):
@@ -428,7 +420,7 @@ def create_app():
             if item.category != values["category"] and db.scalar(
                 select(OutfitItem.item_id).where(OutfitItem.item_id == item_id).limit(1)
             ):
-                raise HTTPException(409, "Swap this item out of its saved outfits before changing its category.")
+                raise HTTPException(409, "This item belongs to a previous outfit. Its category is fixed.")
             for field, value in values.items():
                 setattr(item, field, value)
             if staged:
@@ -509,7 +501,7 @@ def create_app():
             raise HTTPException(404, "Photo file unavailable.")
         return FileResponse(path, media_type="image/webp")
 
-    @app.get("/outfits")
+    @app.get("/outfits/saved")
     def outfit_list(request: Request):
         with Session(engine) as db:
             # ponytail: load all saved outfits and their picks in one query.
@@ -531,16 +523,12 @@ def create_app():
         clean = select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False))
         return db.scalars(clean.order_by(Item.name)).all()
 
-    @app.get("/outfits/{outfit_id}")
+    @app.get("/outfits")
     @app.get("/outfits/new")
-    def builder(request: Request, outfit_id: str = ""):
+    def builder(request: Request):
         with Session(engine) as db:
-            outfit = load_row(db, Outfit, outfit_id) if outfit_id else None
-            selected = current_picks(db, outfit_id) if outfit else {}
             eligible = eligible_items(db)
-        return templates.TemplateResponse(
-            request, "builder.html", dict(outfit=outfit, selected=selected, eligible=eligible)
-        )
+        return templates.TemplateResponse(request, "builder.html", dict(eligible=eligible))
 
     @app.exception_handler(codex.SuggestionError)
     async def suggestion_error(request, error):
@@ -568,8 +556,6 @@ def create_app():
     def suggest_outfit(
         context: Annotated[str, Form(max_length=500)] = "",
         forecast_token: Annotated[str, Form(max_length=32)] = "",
-        name: Annotated[str, Form(max_length=120)] = "",
-        notes: Annotated[str, Form(max_length=2000)] = "",
         shirt: Annotated[str, Form()] = "",
         pants: Annotated[str, Form()] = "",
         shoes: Annotated[str, Form()] = "",
@@ -590,36 +576,6 @@ def create_app():
                 expiry, conditions = forecasts.get(forecast_token, (0, ""))
             if expiry <= monotonic():
                 return JSONResponse({"detail": "Forecast expired. Refresh it or turn off weather."}, 422)
-        return codex.suggest_outfit(candidates, f"{name} {notes}", pinned, context.strip(), conditions)
-
-    @app.post("/outfits")
-    def create_outfit(values: Annotated[tuple, Depends(outfit_values)]):
-        name, notes, picks = values
-        with write_transaction(engine) as db:
-            outfit = Outfit(name=name, notes=notes)
-            db.add(outfit)
-            db.flush()
-            replace_picks(db, outfit.id, picks, {})
-            outfit_id = outfit.id
-        return redirect(f"/outfits/{outfit_id}")
-
-    @app.post("/outfits/{outfit_id}")
-    def update_outfit(outfit_id: str, revision: Annotated[int, Form()], values: Annotated[tuple, Depends(outfit_values)]):
-        name, notes, picks = values
-        with write_transaction(engine) as db:
-            outfit = load_row(db, Outfit, outfit_id)
-            check_revision(outfit, revision)
-            replace_picks(db, outfit.id, picks, current_picks(db, outfit_id))
-            outfit.name, outfit.notes = name, notes
-            outfit.revision += 1
-        return redirect("/outfits")
-
-    @app.post("/outfits/{outfit_id}/delete")
-    def delete_outfit(outfit_id: str, revision: Annotated[int, Form()]):
-        with write_transaction(engine) as db:
-            outfit = load_row(db, Outfit, outfit_id)
-            check_revision(outfit, revision)
-            db.delete(outfit)
-        return redirect("/outfits")
+        return codex.suggest_outfit(candidates, "", pinned, context.strip(), conditions)
 
     return app

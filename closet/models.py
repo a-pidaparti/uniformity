@@ -30,6 +30,8 @@ class Item(Base):
     tags: Mapped[str] = mapped_column(default="")
     notes: Mapped[str] = mapped_column(default="")
     quantity: Mapped[int] = mapped_column(default=1)
+    work: Mapped[bool] = mapped_column(default=False)
+    bar: Mapped[bool] = mapped_column(default=False)
     dirty: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))

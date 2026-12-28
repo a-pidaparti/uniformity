@@ -48,7 +48,26 @@ forecast.addEventListener('click', async () => {
   }
 });
 
+function preview() {
+  const picks = form.querySelectorAll('.pick input:checked');
+  document.querySelector('#preview').replaceChildren(
+    ...Array.from(picks, input => {
+      const garment = input.parentElement.cloneNode(true);
+      garment.querySelector('input').remove();
+      return garment;
+    })
+  );
+}
+
+form.addEventListener('submit', event => event.preventDefault());
+document.querySelector('#reset-outfit').addEventListener('click', () => {
+  form.reset();
+  resetWeather();
+  form.dispatchEvent(new Event('input'));
+});
+preview();
 form.addEventListener('input', () => {
+  preview();
   revision += 1;
   status.textContent = '';
 });
@@ -67,6 +86,7 @@ suggest.addEventListener('click', async () => {
     for (const radio of form.querySelectorAll('input[type="radio"]')) {
       radio.checked = radio.value === (result[radio.name] ?? '');
     }
+    preview();
     status.textContent = result.why;
   } catch (error) {
     if (revision === requested) status.textContent = error.message;

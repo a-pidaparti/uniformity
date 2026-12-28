@@ -58,7 +58,7 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertIn('name="quantity" min="1" step="1" required value="3"', review)
         self.assertIn("0 items", self.client.get("/").text)
         self.assertNotIn(keys[0], self.client.get("/outfits/new").text)
-        self.assertEqual(self.client.post("/outfits", data={"name": "Test", "shirt": keys[0]}).status_code, 409)
+        self.assertEqual(self.client.post("/outfits", data={"name": "Test", "shirt": keys[0]}).status_code, 405)
         with patch("closet.codex.run_codex", side_effect=RuntimeError):
             self.assertEqual(self.client.post(path + "/analyze").json()["size"], "XL")
         for _ in range(2):
@@ -81,11 +81,8 @@ class ReviewAndOutfits(unittest.TestCase):
             self.assertEqual(result.status_code, 200)
             inventory = self.client.get("/?category=" + category).text
             ids[category] = inventory.split('href="/items/')[2].split('"')[0]
-        saved = self.client.post("/outfits", data=dict(ids, name="Dinner", notes="Keep these",
-                                                       context="Temporary setting"))
-        self.assertEqual(saved.status_code, 200)
-        self.assertNotIn("Temporary setting", saved.text)
-        self.assertIn("Keep these", saved.text)
+        self.assertEqual(self.client.post("/outfits", data=ids).status_code, 405)
+        self.assertIn('id="preview"', self.client.get("/outfits").text)
         shirt = "/items/" + ids["shirt"]
         self.client.post(shirt, data={"name": "shirt", "category": "shirt", "quantity": 2, "revision": 1})
         self.assertIn("shirt</a> · ×2", self.client.get("/").text)
@@ -93,10 +90,30 @@ class ReviewAndOutfits(unittest.TestCase):
                                  files={"photo": ("new.png", self.photo)})
         self.assertEqual(stale.status_code, 409)
         self.assertFalse(any((self.root / "media").iterdir()))
-        self.assertIn(ids["shirt"], self.client.get(str(saved.url)).text)
+        self.assertIn(ids["shirt"], self.client.get("/outfits").text)
         self.client.post("/items/laundry", data={"ids": ids["shirt"], "state": "dirty"})
         self.assertNotIn(ids["shirt"], self.client.get("/outfits/new").text)
-        self.assertIn(ids["shirt"], self.client.get("/outfits").text)
+
+    def test_contexts_and_private_inventory(self):
+        self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black"})
+        url = "/api/closet"
+        headers = {"Authorization": "Bearer first"}
+        self.assertEqual(self.client.get(url, headers=headers).status_code, 401)
+        with patch.dict(os.environ, CLOSET_QUERY_TOKEN="first"):
+            self.assertEqual(self.client.get(url).status_code, 401)
+            self.assertEqual(self.client.get(url, headers={"Authorization": "Bearer second"}).status_code, 401)
+            item = self.client.get(url, headers=headers).json()["items"][0]
+            endpoint = "/items/" + item["id"] + "/context"
+            for context in ("work", "bar"):
+                self.assertTrue(self.client.post(endpoint, data={"context": context}).json()["selected"])
+            page = self.client.get("/").text
+            self.assertEqual(page.count('aria-pressed="true"'), 2)
+            self.assertEqual(page.count('/static/context.js'), 1)
+            self.client.post(endpoint, data={"context": "work"})
+            results = self.client.get(url, headers=headers, params={"color": "black", "name": "jacket"}).json()
+            self.assertEqual(results["items"][0]["contexts"], ["bar"])
+            self.assertEqual(self.client.get(url, headers=headers, params={"color": "red"}).json()["items"], [])
+            self.assertEqual(self.client.post(endpoint, data={"context": "dirty"}).status_code, 422)
 
     def test_catalog_preview_and_approval(self):
         response = self.client.post("/items/preview", files={"photo": ("shirt.png", self.photo)})

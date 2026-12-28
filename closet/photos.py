@@ -2,6 +2,8 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
+import logging
+from time import perf_counter
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
@@ -106,11 +108,13 @@ def decode_upload(data, filename):
 
 def process_upload(upload, expected=""):
     try:
+        started = perf_counter()
         key = expected
         if upload and upload.filename:
             data = upload.file.read(MAX_UPLOAD + 1)
             if len(data) > MAX_UPLOAD:
                 raise PhotoError("Use a photo up to 100 MiB.")
+            len_upload = len(data)
             key = sha256(data).hexdigest()
             if expected and expected != key:
                 raise PhotoError("The selected photo changed. Select it again to refresh the preview.")
@@ -126,6 +130,7 @@ def process_upload(upload, expected=""):
         with _lock:
             if key in _recent:
                 return _recent[key]
+            acquired = perf_counter()
             mime, image = decode_upload(data, upload.filename)
             with codex.workspace() as folder:
                 path = folder / "source.png"
@@ -133,10 +138,17 @@ def process_upload(upload, expected=""):
                 image.save(path, compress_level=1)
                 image.close()
                 del data
+                generating = perf_counter()
                 details = codex.generate_catalog(path)
+                generated_at = perf_counter()
                 with Image.open(folder / "catalog.png", formats=["PNG"]) as generated:
                     framed = cleanup.frame(generated)
             result = Catalog(key, mime, render_variants(framed, catalog=True), details)
+            logging.getLogger("uvicorn.error").info(
+                "Catalog bytes=%d wait=%.3fs preparation=%.3fs generation=%.3fs rendering=%.3fs",
+                len_upload, acquired - started, generating - acquired, generated_at - generating,
+                perf_counter() - generated_at,
+            )
             _recent[key] = result
             if len(_recent) > 8:
                 _recent.popitem(last=False)

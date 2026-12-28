@@ -4,13 +4,12 @@
 {% block content %}
 <header class="heading">
   <div><h1>Outfits</h1><p>{{ entries|length }} saved</p></div>
-  <a class="button primary" href="/outfits/new">Build outfit</a>
+  <a class="button primary" href="/outfits/new">Visualize outfit</a>
 </header>
 {% for outfit, picks in entries %}
   <article class="panel outfit">
     <div class="outfit-title">
       <div><h2>{{ outfit.name }}</h2>{% if outfit.notes %}<p>{{ outfit.notes }}</p>{% endif %}</div>
-      <a class="button" href="/outfits/{{ outfit.id }}">Edit outfit</a>
     </div>
     <div class="outfit-grid">
       {% for slot, (label, category, required) in slots.items() if slot in picks %}

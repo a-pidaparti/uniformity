@@ -145,3 +145,8 @@ button:disabled { opacity: 0.65; cursor: default; }
 
 #drafts { margin-top: 1rem; }
 #uploads p { margin-top: 0.4rem; }
+
+[data-context] button[aria-pressed="true"] { color: white; background: #235b95; }
+[data-context] button[value="bar"][aria-pressed="true"] { background: #813b79; }
+[data-context] button[aria-pressed="true"]::before { content: "✓ "; }
+#preview:empty { display: none; }
