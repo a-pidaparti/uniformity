@@ -11,8 +11,18 @@
     <label>Notes<input name="notes" value="{{ outfit.notes if outfit else '' }}" maxlength="2000"></label>
   </div>
   <div class="panel form-stack">
+    <label>Where will you wear it?
+      <input name="context" maxlength="500" placeholder="Outdoor wedding on grass, cocktail attire">
+    </label>
+    <label class="analysis-choice"><input type="checkbox" id="use-weather"> Use today’s weather</label>
+    <div id="weather-controls" class="form-stack" hidden>
+      <label>Location<input id="location" maxlength="120" placeholder="City, state or country"></label>
+      <button type="button" id="forecast">Check forecast</button>
+      <p id="weather-status" role="status"></p>
+      <small>Forecast by <a href="https://open-meteo.com/">Open-Meteo</a></small>
+    </div>
     <button type="button" id="suggest-outfit">Suggest outfit with Codex</button>
-    <p>Uses the outfit name, notes and clean inventory. Selected items stay pinned.</p>
+    <p>Selected items stay pinned. The occasion and weather apply only to this suggestion.</p>
     <p id="outfit-status" role="status"></p>
   </div>
   <script src="/static/outfit.js" defer></script>

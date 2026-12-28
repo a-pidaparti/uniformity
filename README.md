@@ -2,20 +2,42 @@
 
 Private, single-user web app for a locally stored wardrobe. This build includes
 inventory, photos, manual rotation and crop, laundry status, and saved outfits.
-The inventory supports searchable size labels and the interface uses dark mode.
-On Add item, paste or upload a photo to prefill garment details. Automatic
-analysis sends a resized copy to Codex. Uncheck automatic suggestions before
-choosing a photo for manual entry. Review the highlighted fields before saving.
+Inventory entries support searchable sizes and a quantity for identical garments.
+New photos, including pasted images and replacements, go to the signed-in Codex
+CLI to identify the garment and generate a square catalog image on neutral gray.
+Check the preview against the original before saving. Only the generated image
+and thumbnail are stored in the wardrobe. Optional suggestions use the generated
+image to prefill fields. Uncheck suggestions for manual entry.
 Outfit suggestions, item details and photo adjustments use the desktop Codex CLI with
 GPT-6 Luna at low reasoning effort. The outfit action sends clean item details,
 the outfit name and notes. The photo action sends a resized copy of the selected
-image. Review suggestions before saving. Both actions use the signed-in ChatGPT
+image. Review suggestions before saving. These actions use the signed-in ChatGPT
 account and consume plan limits.
 
-On Homebase, the Uniformity scheduled task runs scripts/start_windows.py at
-Windows sign-in. Tailscale Serve forwards the private HTTP address
-http://homebase.taild38770.ts.net:8080 to the loopback listener. The desktop
-launcher writes startup logs to .venv/host.log.
+Bulk add uploads one garment per image. Review holds pending photos until
+approval. Use the outfit builder to add optional wearing context and check
+the local forecast from Open-Meteo. The forecast and context are temporary.
+
+## Homebase containers
+
+Docker Compose on Ubuntu-22.04 under WSL runs both wardrobes. The Windows
+Uniformity-Containers and Uniformity-Codex tasks start at sign-in. Docker
+restarts both containers when its daemon starts. To enable pre-sign-in WSL
+startup, run scripts/enable_boot.ps1 as the desktop account in an elevated
+PowerShell session. The Codex worker uses the signed-in desktop account.
+
+The regular and test inventories live in the Docker volumes
+uniformity_wardrobe and uniformity_test-wardrobe. The old Windows folders
+are snapshots from the migration. Back up the volumes with the containers
+stopped. From the project directory in WSL, rebuild and restart with
+
+```sh
+docker compose --env-file .venv/compose.env up -d --build
+```
+
+The local environment file defines CLOSET_HOST and CLOSET_TAILSCALE_USER.
+Tailscale Serve forwards the private HTTP ports 8080 and 8081 to loopback.
+The Windows worker exchanges jobs through .venv/queue.
 
 ## Start locally
 
@@ -33,6 +55,13 @@ and writes data to `data/` by default. Set `CLOSET_DATA_DIR` to an absolute,
 persistent local path for your install. Use both the database and the media
 directory when backing up. For this build, stop the app during the copy and
 verify restoration into a separate directory before relying on the backup.
+
+Run the tests in a development environment with
+
+```sh
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests
+```
 
 ## Use your tailnet
 

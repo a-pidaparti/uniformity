@@ -7,3 +7,22 @@
     {% endif %}
   </div>
 {% endmacro %}
+
+{# ponytail: both forms use the server's field lengths and upload formats. #}
+{% macro garment_fields(values, quantity, draft=false) %}
+  <label>Name<input name="name" value="{{ values.name|default('') }}" required maxlength="{{ limits.name }}"></label>
+  <label>Quantity<input type="number" name="quantity" min="1" step="1" required value="{{ quantity }}"></label>
+  <label>Category<select name="category" required>
+    {% if draft %}<option value="">Choose a category</option>
+    {% elif not values %}<option value="" disabled selected>Select a category</option>{% endif %}
+    {% for key, label in categories.items() %}
+      <option value="{{ key }}" {% if values.category == key %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <div class="fields">
+    {% for key, limit in limits.items() if key != 'name' %}
+      <label>{{ key|capitalize }}<input name="{{ key }}" value="{{ values[key]|default('') }}" maxlength="{{ limit }}"></label>
+    {% endfor %}
+  </div>
+  <label>Notes<textarea name="notes" maxlength="2000" rows="{{ 2 if draft else 3 }}">{{ values.notes|default('') }}</textarea></label>
+{% endmacro %}

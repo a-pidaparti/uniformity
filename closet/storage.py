@@ -35,14 +35,9 @@ def make_engine(root: Path):
 
 @contextmanager
 def write_transaction(engine):
-    with engine.connect() as connection:
+    # ponytail: let SQLAlchemy commit or roll back the outer transaction.
+    with engine.begin() as connection, Session(bind=connection) as db:
         # Serialize writes before reading the current laundry and revision state.
         connection.exec_driver_sql("BEGIN IMMEDIATE")
-        try:
-            with Session(bind=connection) as db:
-                yield db
-                db.flush()
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
+        yield db
+        db.flush()

@@ -1,0 +1,33 @@
+name: uniformity
+x-app: &app
+  image: uniformity:local
+  restart: always
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment: &settings
+    CLOSET_TAILSCALE_USER: ${CLOSET_TAILSCALE_USER:?Set the Tailscale login}
+    CLOSET_PUBLIC_ORIGIN: http://${CLOSET_HOST:?Set the Tailscale host}:8080
+    CLOSET_CODEX_QUEUE: /queue
+services:
+  closet:
+    <<: *app
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - wardrobe:/wardrobe
+      - ./.venv/queue:/queue
+  test:
+    <<: *app
+    environment:
+      <<: *settings
+      CLOSET_PUBLIC_ORIGIN: http://${CLOSET_HOST}:8081
+    ports: ["127.0.0.1:8081:8080"]
+    volumes:
+      - test-wardrobe:/wardrobe
+      - ./.venv/queue:/queue
+volumes:
+  wardrobe:
+  test-wardrobe:
