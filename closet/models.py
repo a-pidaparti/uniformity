@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from closet.storage import new_id
@@ -29,6 +29,7 @@ class Item(Base):
     color: Mapped[str] = mapped_column(default="")
     tags: Mapped[str] = mapped_column(default="")
     notes: Mapped[str] = mapped_column(default="")
+    quantity: Mapped[int] = mapped_column(default=1)
     dirty: Mapped[bool] = mapped_column(default=False)
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))
@@ -40,6 +41,19 @@ class Item(Base):
         if self.archived_at:
             return "Archived"
         return "Dirty" if self.dirty else "Clean"
+
+
+class Draft(Base):
+    __tablename__ = "draft"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    filename: Mapped[str]
+    original_type: Mapped[str]
+    width: Mapped[int]
+    height: Mapped[int]
+    quantity: Mapped[int] = mapped_column(default=1)
+    suggestions: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[str] = mapped_column(default=now)
 
 
 class Photo(Base):

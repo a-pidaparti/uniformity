@@ -15,7 +15,7 @@
 *, ::before, ::after { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-underline-offset: 0.18em; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+:is(a, button, input, select, textarea):focus-visible {
   outline: 3px solid #fbb98d;
   outline-offset: 2px;
 }
@@ -42,11 +42,14 @@ nav a[aria-current="page"] { text-decoration: underline; color: var(--ink); }
 .toolbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 0.75rem; margin-bottom: 1.35rem; }
 .bulk { margin: 0 0 0.85rem; }
 label { display: grid; gap: 0.3rem; font-size: 0.88rem; font-weight: 650; }
-input:not([type=checkbox], [type=radio]), select, textarea, button, .button {
+:is(input:not([type=checkbox], [type=radio]), select, textarea), button, .button {
   font: inherit; min-height: 2.6rem; border: 1px solid #555e58; border-radius: 0.36rem;
   padding: 0.5em 0.75em; color: var(--ink); background: var(--card);
 }
-input:not([type=checkbox], [type=radio]), select, textarea { width: 100%; min-width: 0; }
+:is(input:not([type=checkbox], [type=radio]), select, textarea) { width: 100%; min-width: 0; }
+@media (pointer: coarse) {
+  :is(input:not([type=checkbox], [type=radio]), select, textarea) { font-size: 16px; }
+}
 button, .button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 650; cursor: pointer; }
 button:hover, .button:hover { background: #292e2b; }
 .primary { background: var(--accent); color: #24160f; border-color: var(--accent); }
@@ -94,7 +97,9 @@ legend small { font-weight: 500; color: var(--muted); }
 .delete-form button { margin-top: 0.4rem; }
 @media (max-width: 650px) {
   .shell { width: calc(100% - 1.5rem); }
-  .heading { margin-top: 1.85rem; }
+  .topbar-inner { flex-wrap: wrap; padding: 0.8rem 0; gap: 0.5rem; }
+  nav { gap: 0.9rem; }
+  .heading { flex-wrap: wrap; margin-top: 1.85rem; }
   .toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .toolbar > label:first-child { grid-column: 1/-1; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
@@ -137,3 +142,6 @@ button:disabled { opacity: 0.65; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   #item-photo-status.processing::before { animation: none; }
 }
+
+#drafts { margin-top: 1rem; }
+#uploads p { margin-top: 0.4rem; }

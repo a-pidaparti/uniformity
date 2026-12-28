@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import photo %}
+{% from 'macros.html' import photo, garment_fields %}
 {% block title %}{{ item.name if item else 'Add item' }} · Closet{% endblock %}
 {% block content %}
 <a class="back" href="/">← Inventory</a>
@@ -12,36 +12,27 @@
     {% if item %}<input type="hidden" name="revision" value="{{ item.revision }}">{% endif %}
     <section id="item-photo" class="item-photo" tabindex="0" aria-label="Item photo">
       <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }}
-        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
+        <input type="file" name="photo" accept="{{ photo_types }}">
+        <input type="hidden" name="catalog_id">
       </label>
       <div id="photo-tools" hidden>
-        <p>Paste an image with Ctrl+V or ⌘V, or choose a file.</p>
+        <p>Choose or paste a photo. Codex generates a catalog image for each new photo. If a graphic is obscured, use a clearer photo with the full design visible.</p>
         {% if not item %}
         <label class="analysis-choice">
           <input type="checkbox" id="analyze-photo" checked>
-          Send a resized photo to Codex for automatic suggestions
+          Suggest item details automatically
         </label>
         {% endif %}
         <img id="pending-photo" alt="Selected photo" hidden>
         <div class="photo-actions">
           <button type="button" id="clear-photo" hidden>Remove selection</button>
-          <button type="button" id="retry-photo" hidden>Retry analysis</button>
+          <button type="button" id="retry-photo" hidden>Retry</button>
         </div>
         <p id="item-photo-status" role="status"></p>
       </div>
     </section>
-    <script src="/static/item.js" defer></script>
-    <label>Name<input name="name" value="{{ item.name if item else '' }}" required maxlength="120"></label>
-    <label>Category<select name="category" required>
-      {% if not item %}<option value="" disabled selected>Select a category</option>{% endif %}
-      {% for key, label in categories.items() %}<option value="{{ key }}" {% if item and key == item.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></label>
-    <div class="fields">
-      {% for key, label, max_length in [('subtype','Subtype',80), ('brand','Brand',100), ('size','Size',80), ('color','Color',80), ('tags','Tags',300)] %}
-        <label>{{ label }}<input name="{{ key }}" value="{{ item|attr(key) if item else '' }}" maxlength="{{ max_length }}"></label>
-      {% endfor %}
-    </div>
-    <label>Notes<textarea name="notes" maxlength="2000" rows="3">{{ item.notes if item else '' }}</textarea></label>
+    <script src="/static/item.js?v=5" defer></script>
+    {{ garment_fields(item or {}, item.quantity if item else 1) }}
     <button class="primary" type="submit">{{ 'Save changes' if item else 'Add to closet' }}</button>
   </form>
   {% if item %}

@@ -1,9 +1,12 @@
 from contextlib import asynccontextmanager, contextmanager
 from io import BytesIO
+from hashlib import sha256
 import os
 from pathlib import Path
 from shutil import rmtree
 from typing import Annotated
+from time import monotonic
+from threading import Lock
 from urllib.parse import urlsplit
 
 from alembic import command
@@ -13,13 +16,14 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image
-from sqlalchemy import delete, or_, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
-from closet import codex
-from closet.models import Item, Outfit, OutfitItem, Photo, now
-from closet.photos import MAX_UPLOAD, PhotoError, adjust_display, decode_upload, prepare_adjustment, prepare_upload
-from closet.storage import CATEGORIES, SLOTS, make_engine, write_transaction
+from closet import codex, weather
+from closet.models import Draft, Item, Outfit, OutfitItem, Photo, now
+from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, prepare_upload, process_upload, stage_variants
+from closet.storage import CATEGORIES, SLOTS, make_engine, new_id, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
@@ -52,27 +56,27 @@ def validate_name(name):
 @contextmanager
 def commit_media(media, prepared):
     photo, staged = prepared
-    final = media / photo.id
     try:
-        staged.rename(final)
+        staged = staged.rename(media / photo.id)
+        yield photo
     except BaseException:
         rmtree(staged)
         raise
-    try:
-        yield photo
-    except BaseException:
-        rmtree(final)
-        raise
 
+
+def attach_photo(db, item, photo):
+    photo.item_id = item.id
+    db.add(photo)
+    item.photo_id = photo.id
 
 
 @contextmanager
-def stage_photo(media, upload):
-    if not upload or not upload.filename:
+def stage_photo(media, upload, expected):
+    if not expected and (not upload or not upload.filename):
         yield None
         return
     try:
-        prepared = prepare_upload(media, upload)
+        prepared = prepare_upload(media, upload, expected)
     except PhotoError as error:
         raise HTTPException(422, str(error)) from error
     with commit_media(media, prepared) as photo:
@@ -89,7 +93,9 @@ def photo_adjustment(
     return angle, left, top, right, bottom
 
 
-ITEM_LIMITS = {"name": 120, "subtype": 80, "color": 80, "brand": 100, "size": 80, "tags": 300}
+ITEM_LIMITS = {"name": 120, "subtype": 80, "brand": 100, "size": 80, "color": 80, "tags": 300}
+templates.env.globals.update(limits=ITEM_LIMITS, photo_types=PHOTO_TYPES)
+MAX_QUANTITY = 2**63 - 1
 
 
 def item_values(
@@ -101,13 +107,15 @@ def item_values(
     subtype: Annotated[str, Form(max_length=ITEM_LIMITS["subtype"])] = "",
     tags: Annotated[str, Form(max_length=ITEM_LIMITS["tags"])] = "",
     notes: Annotated[str, Form(max_length=2000)] = "",
+    quantity: Annotated[int | None, Form(ge=1, le=MAX_QUANTITY)] = None,
 ):
     if category not in CATEGORIES:
         raise HTTPException(422, "Choose a clothing category.")
-    return dict(
-        name=validate_name(name), category=category, brand=brand.strip(),
-        size=size.strip(), color=color.strip(), subtype=subtype.strip(), tags=tags.strip(), notes=notes.strip(),
-    )
+    values = dict(name=validate_name(name), category=category, brand=brand.strip(), size=size.strip(),
+                  color=color.strip(), subtype=subtype.strip(), tags=tags.strip(), notes=notes.strip())
+    if quantity is not None:
+        values["quantity"] = quantity
+    return values
 
 
 def outfit_values(
@@ -179,8 +187,14 @@ def create_app():
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=str(PACKAGE / "static")), name="static")
 
+    def pending_count():
+        with Session(engine) as db:
+            return db.scalar(select(func.count()).select_from(Draft))
+
     @app.middleware("http")
     async def protect(request, call_next):
+        if request.url.path == "/health" and request.client.host == "127.0.0.1":
+            return await call_next(request)
         host = request.headers.get("host")
         expected_origin = origin
         if (origin in {"http://homebase.taild38770.ts.net:8080", "http://homebase.taild38770.ts.net:8081"}
@@ -198,7 +212,9 @@ def create_app():
             except ValueError:
                 return JSONResponse({"detail": "Invalid request length."}, 400)
             if length > MAX_UPLOAD + 1024 * 1024:
-                return JSONResponse({"detail": "Use a photo smaller than 25 MiB."}, 413)
+                return JSONResponse({"detail": "Use a photo up to 100 MiB."}, 413)
+        if request.method == "GET" and not request.url.path.startswith(("/static/", "/media/", "/health")):
+            request.state.pending = await run_in_threadpool(pending_count)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "same-origin"
@@ -229,12 +245,9 @@ def create_app():
                 )))
             if category:
                 query = query.where(Item.category == category)
-            if state == "archived":
-                query = query.where(Item.archived_at.is_not(None))
-            else:
-                query = query.where(Item.archived_at.is_(None))
-                if state in {"clean", "dirty"}:
-                    query = query.where(Item.dirty == (state == "dirty"))
+            query = query.where(Item.archived_at.is_not(None) if state == "archived" else Item.archived_at.is_(None))
+            if state in {"clean", "dirty"}:
+                query = query.where(Item.dirty == (state == "dirty"))
             items = db.scalars(query).all()
         return templates.TemplateResponse(
             request, "closet.html", dict(items=items, q=q, category=category, state=state)
@@ -253,17 +266,31 @@ def create_app():
             ).all()
         return templates.TemplateResponse(request, "item.html", dict(item=item, affected=affected))
 
-    @app.post("/items/analyze")
-    def analyze_item(photo: UploadFile):
+    @app.post("/items/preview")
+    def preview_item(photo: UploadFile):
         try:
-            _, _, image = decode_upload(photo)
+            data, _, image = process_upload(photo)
         except PhotoError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
+        output = BytesIO()
+        image.save(output, "PNG", compress_level=1)
+        return Response(output.getvalue(), media_type="image/png",
+                        headers={"X-Catalog-Id": sha256(data).hexdigest()})
+
+    @app.post("/items/analyze")
+    def analyze_item(photo: UploadFile | None = None, catalog_id: Annotated[str, Form()] = ""):
+        try:
+            return describe(process_upload(photo, catalog_id)[2])
+        except PhotoError as error:
+            return JSONResponse({"detail": str(error)}, status_code=422)
+
+    def describe(image):
         with codex.workspace() as folder:
-            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            image = image.copy()
+            image.thumbnail((1024, 1024))
             image.info.clear()
             path = folder / "item.png"
-            image.save(path)
+            image.save(path, compress_level=1)
             result = codex.describe_item(path, CATEGORIES)
 
         suggestions = {}
@@ -275,16 +302,94 @@ def create_app():
             suggestions["category"] = result["category"]
         return suggestions
 
+    @app.get("/review")
+    def review(request: Request):
+        with Session(engine) as db:
+            drafts = db.scalars(select(Draft).order_by(Draft.created_at, Draft.id)).all()
+        return templates.TemplateResponse(request, "review.html", dict(drafts=drafts))
+
+    @app.post("/review")
+    def upload_draft(photo: UploadFile, key: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
+        # A generation job can take minutes. Never hold the SQLite write lock during it.
+        with Session(engine) as db:
+            if db.get(Draft, key) or db.get(Item, key):
+                return {"id": key}
+        try:
+            staged, directory = prepare_upload(media, photo)
+        except PhotoError as error:
+            return JSONResponse({"detail": str(error)}, status_code=422)
+        staged.id = key
+        try:
+            with commit_media(media, (staged, directory)), write_transaction(engine) as db:
+                db.add(Draft(id=key, filename=(photo.filename or "Photo")[:255],
+                             original_type=staged.original_type, width=staged.width, height=staged.height))
+        except FileExistsError:
+            with Session(engine) as db:
+                if not (db.get(Draft, key) or db.get(Item, key)):
+                    raise
+        return {"id": key}
+
+    @app.post("/review/{draft_id}/analyze")
+    def analyze_draft(draft_id: str):
+        with Session(engine) as db:
+            draft = load_row(db, Draft, draft_id)
+            if draft.suggestions:
+                return draft.suggestions
+            with Image.open(media / draft.id / "display.webp") as image:
+                image.load()
+        suggestions = describe(image)
+        with write_transaction(engine) as db:
+            draft = load_row(db, Draft, draft_id)
+            if not draft.suggestions:
+                draft.suggestions = suggestions
+            return draft.suggestions
+
+    @app.post("/review/{draft_id}/quantity")
+    def update_quantity(draft_id: str, quantity: Annotated[int, Form(ge=1, le=MAX_QUANTITY)]):
+        with write_transaction(engine) as db:
+            load_row(db, Draft, draft_id).quantity = quantity
+        return {"quantity": quantity}
+
+    @app.post("/review/{draft_id}/approve")
+    def approve_draft(draft_id: str, values: Annotated[dict, Depends(item_values)]):
+        with write_transaction(engine) as db:
+            if db.get(Item, draft_id):
+                return redirect("/review")
+            draft = load_row(db, Draft, draft_id)
+            values.setdefault("quantity", draft.quantity)
+            item = Item(id=draft.id, **values)
+            db.add(item)
+            db.flush()
+            photo = Photo(id=draft.id, original_type=draft.original_type, width=draft.width, height=draft.height)
+            attach_photo(db, item, photo)
+            db.delete(draft)
+        return redirect("/review")
+
+    @app.post("/review/{draft_id}/discard")
+    def discard_draft(draft_id: str):
+        discarded = None
+        try:
+            with write_transaction(engine) as db:
+                draft = load_row(db, Draft, draft_id)
+                directory = media / draft.id
+                discarded = directory.rename(media / (".discard-" + new_id()))
+                db.delete(draft)
+        except BaseException:
+            if discarded is not None:
+                discarded.rename(directory)
+            raise
+        rmtree(discarded)
+        return redirect("/review")
+
     @app.post("/items")
-    def add_item(values: Annotated[dict, Depends(item_values)], photo: UploadFile | None = None):
-        with stage_photo(media, photo) as staged, write_transaction(engine) as db:
+    def add_item(values: Annotated[dict, Depends(item_values)], photo: UploadFile | None = None,
+                 catalog_id: Annotated[str, Form()] = ""):
+        with stage_photo(media, photo, catalog_id) as staged, write_transaction(engine) as db:
             item = Item(**values)
             db.add(item)
             db.flush()
             if staged:
-                staged.item_id = item.id
-                db.add(staged)
-                item.photo_id = staged.id
+                attach_photo(db, item, staged)
         return redirect("/")
 
     @app.post("/items/laundry")
@@ -305,8 +410,9 @@ def create_app():
     def save_item(
         item_id: str, values: Annotated[dict, Depends(item_values)],
         revision: Annotated[int, Form()], photo: UploadFile | None = None,
+        catalog_id: Annotated[str, Form()] = "",
     ):
-        with stage_photo(media, photo) as staged, write_transaction(engine) as db:
+        with stage_photo(media, photo, catalog_id) as staged, write_transaction(engine) as db:
             item = load_row(db, Item, item_id)
             check_revision(item, revision)
             if item.category != values["category"] and db.scalar(
@@ -316,9 +422,7 @@ def create_app():
             for field, value in values.items():
                 setattr(item, field, value)
             if staged:
-                staged.item_id = item.id
-                db.add(staged)
-                item.photo_id = staged.id
+                attach_photo(db, item, staged)
             item.revision += 1
         return redirect(f"/items/{item_id}")
 
@@ -347,7 +451,7 @@ def create_app():
         with Session(engine) as db:
             item = load_row(db, Item, item_id)
             check_revision(item, revision)
-            if not item.photo_id or item.photo_id != photo_id:
+            if item.photo_id != photo_id:
                 raise HTTPException(409, "Reopen the current photo.")
         with codex.workspace() as folder:
             path = folder / "garment.png"
@@ -365,7 +469,7 @@ def create_app():
         with Session(engine) as db:
             item = load_row(db, Item, item_id)
             check_revision(item, revision)
-            if not item.photo_id or item.photo_id != photo_id:
+            if item.photo_id != photo_id:
                 raise HTTPException(409, "This photo has been replaced. Open the current photo to edit it.")
         try:
             image = adjust_display(media, photo_id, *values)
@@ -376,13 +480,11 @@ def create_app():
             output = BytesIO()
             image.save(output, format="WEBP", quality=85)
             return Response(output.getvalue(), media_type="image/webp")
-        prepared = prepare_adjustment(media, image, photo_id)
-        with commit_media(media, prepared) as photo, write_transaction(engine) as db:
+        staged = stage_variants(media, image, source_id=photo_id)
+        with commit_media(media, staged) as photo, write_transaction(engine) as db:
             item = load_row(db, Item, item_id)
             check_revision(item, revision)
-            photo.item_id = item.id
-            db.add(photo)
-            item.photo_id = photo.id
+            attach_photo(db, item, photo)
             item.revision += 1
         return redirect(f"/items/{item_id}")
 
@@ -391,7 +493,7 @@ def create_app():
         if variant not in {"display", "thumb"}:
             raise HTTPException(404, "Photo variant unavailable.")
         with Session(engine) as db:
-            photo = load_row(db, Photo, photo_id)
+            photo = db.get(Photo, photo_id) or load_row(db, Draft, photo_id)
             path = media / photo.id / (variant + ".webp")
         if not path.is_file():
             raise HTTPException(404, "Photo file unavailable.")
@@ -400,9 +502,24 @@ def create_app():
     @app.get("/outfits")
     def outfit_list(request: Request):
         with Session(engine) as db:
-            outfits = db.scalars(select(Outfit).order_by(Outfit.created_at.desc())).all()
-            entries = [(outfit, current_picks(db, outfit.id)) for outfit in outfits]
-        return templates.TemplateResponse(request, "outfits.html", dict(entries=entries))
+            # ponytail: load all saved outfits and their picks in one query.
+            rows = db.execute(
+                select(Outfit, OutfitItem.slot, Item)
+                .outerjoin(OutfitItem, OutfitItem.outfit_id == Outfit.id)
+                .outerjoin(Item, Item.id == OutfitItem.item_id)
+                .order_by(Outfit.created_at.desc())
+            )
+            entries = {}
+            for outfit, slot, item in rows:
+                picks = entries.setdefault(outfit, {})
+                if slot is not None:
+                    picks[slot] = item
+        return templates.TemplateResponse(request, "outfits.html", dict(entries=entries.items()))
+
+    # ponytail: the picker and Codex share the same eligibility rules.
+    def eligible_items(db):
+        clean = select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False))
+        return db.scalars(clean.order_by(Item.name)).all()
 
     @app.get("/outfits/{outfit_id}")
     @app.get("/outfits/new")
@@ -410,9 +527,7 @@ def create_app():
         with Session(engine) as db:
             outfit = load_row(db, Outfit, outfit_id) if outfit_id else None
             selected = current_picks(db, outfit_id) if outfit else {}
-            eligible = db.scalars(
-                select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False)).order_by(Item.name)
-            ).all()
+            eligible = eligible_items(db)
         return templates.TemplateResponse(
             request, "builder.html", dict(outfit=outfit, selected=selected, eligible=eligible)
         )
@@ -421,8 +536,28 @@ def create_app():
     async def suggestion_error(request, error):
         return JSONResponse({"detail": str(error)}, status_code=503)
 
+    forecasts = {}
+    forecast_lock = Lock()
+
+    @app.post("/outfits/forecast")
+    def get_forecast(location: Annotated[str, Form(min_length=2, max_length=120)]):
+        try:
+            result = weather.forecast(location.strip())
+        except weather.WeatherError as error:
+            return JSONResponse({"detail": str(error)}, status_code=422)
+        token = new_id()
+        with forecast_lock:
+            now_seconds = monotonic()
+            for key, (expiry, _) in list(forecasts.items()):
+                if expiry <= now_seconds:
+                    del forecasts[key]
+            forecasts[token] = (now_seconds + 600, result["conditions"])
+        return {**result, "token": token}
+
     @app.post("/outfits/suggest")
     def suggest_outfit(
+        context: Annotated[str, Form(max_length=500)] = "",
+        forecast_token: Annotated[str, Form(max_length=32)] = "",
         name: Annotated[str, Form(max_length=120)] = "",
         notes: Annotated[str, Form(max_length=2000)] = "",
         shirt: Annotated[str, Form()] = "",
@@ -433,15 +568,19 @@ def create_app():
     ):
         picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch, layer=layer)
         with Session(engine) as db:
-            eligible = db.scalars(
-                select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False)).order_by(Item.name)
-            ).all()
+            eligible = eligible_items(db)
         candidates = {
             slot: [item for item in eligible if item.category == category]
             for slot, (_, category, _) in SLOTS.items()
         }
         pinned = {slot: value for slot, value in picks.items() if value}
-        return codex.suggest_outfit(candidates, f"{name} {notes}", pinned)
+        conditions = ""
+        if forecast_token:
+            with forecast_lock:
+                expiry, conditions = forecasts.get(forecast_token, (0, ""))
+            if expiry <= monotonic():
+                return JSONResponse({"detail": "Forecast expired. Refresh it or turn off weather."}, 422)
+        return codex.suggest_outfit(candidates, f"{name} {notes}", pinned, context.strip(), conditions)
 
     @app.post("/outfits")
     def create_outfit(values: Annotated[tuple, Depends(outfit_values)]):

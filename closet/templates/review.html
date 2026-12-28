@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import garment_fields %}
+{% block title %}Review · Closet{% endblock %}
+{% block content %}
+<header class="heading"><h1>Review</h1></header>
+<section class="panel form-stack" id="upload">
+  <label>Upload clothing photos
+    <input type="file" id="batch" multiple accept="{{ photo_types }}">
+  </label>
+  <p>Choose one photo per garment. Codex generates a catalog image for each photo. Check it before approval. If a graphic is obscured, upload a clearer photo with the full design visible.</p>
+  <label class="analysis-choice"><input type="checkbox" id="auto" checked> Suggest item details automatically</label>
+  <div id="uploads" role="status"></div>
+</section>
+<div id="drafts" class="form-stack">
+  {% for draft in drafts %}
+  <article class="panel detail" data-id="{{ draft.id }}">
+    <div>
+      <div class="photobox"><img src="/media/{{ draft.id }}/display" alt="{{ draft.filename }}"></div>
+      <p>{{ draft.filename }}</p>
+    </div>
+    <form class="form-stack" method="post" action="/review/{{ draft.id }}/approve">
+      {{ garment_fields(draft.suggestions, draft.quantity, true) }}
+      <p role="status"></p>
+      <div class="photo-actions">
+        <button class="primary" type="submit">Approve</button>
+        <button type="button" class="analyze">Suggest details</button>
+        <button type="submit" class="danger" formnovalidate formaction="/review/{{ draft.id }}/discard">Discard</button>
+      </div>
+    </form>
+  </article>
+  {% else %}
+  <p id="empty-review">No photos awaiting review.</p>
+  {% endfor %}
+</div>
+<script src="/static/review.js?v=4" defer></script>
+{% endblock %}

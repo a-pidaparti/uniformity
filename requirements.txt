@@ -5,4 +5,7 @@ SQLAlchemy>=2.0,<3
 alembic>=1.14,<2
 Pillow>=11.3,<14
 pillow-heif>=1.0,<2
+rawpy>=0.25,<1
+onnxruntime>=1.22,<2
+opencv-python-headless>=4.11,<5
 python-multipart>=0.0.22,<1
