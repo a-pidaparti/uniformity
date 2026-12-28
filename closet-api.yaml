@@ -45,6 +45,8 @@ paths:
                         size: {type: string}
                         tags: {type: string}
                         quantity: {type: integer}
+                        clean_count: {type: integer, minimum: 0}
+                        dirty_count: {type: integer, minimum: 0}
                         availability: {type: string}
                         contexts: {type: array, items: {type: string}}
         '401':

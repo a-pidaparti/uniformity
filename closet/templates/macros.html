@@ -11,7 +11,7 @@
 {# ponytail: both forms use the server's field lengths and upload formats. #}
 {% macro garment_fields(values, quantity, draft=false) %}
   <label>Name<input name="name" value="{{ values.name|default('') }}" required maxlength="{{ limits.name }}"></label>
-  <label>Quantity<input type="number" name="quantity" min="1" step="1" required value="{{ quantity }}"></label>
+  <label>Quantity owned<input type="number" name="quantity" min="1" step="1" required value="{{ quantity }}"></label>
   <label>Category<select name="category" required>
     {% if draft %}<option value="">Choose a category</option>
     {% elif not values %}<option value="" disabled selected>Select a category</option>{% endif %}
@@ -38,4 +38,20 @@
     {% endfor %}
   </div>
   <label>Notes<textarea name="notes" maxlength="2000" rows="{{ 2 if draft else 3 }}">{{ values.notes|default('') }}</textarea></label>
+{% endmacro %}
+
+{% macro laundry(item, action, detail=false) %}
+  <form class="laundry{% if detail %} panel{% endif %}" action="{{ action }}" method="post">
+    <input type="hidden" name="ids" value="{{ item.id }}">
+    {% if detail %}<input type="hidden" name="back" value="item">{% endif %}
+    {% if item.quantity > 1 %}
+      <p>{{ item.clean_count }} clean · {{ item.dirty_count }} dirty · {{ item.quantity }} owned</p>
+      <button name="state" value="dirty" {% if not item.clean_count %}disabled{% endif %}>Mark 1 dirty</button>
+      <button name="state" value="clean" {% if not item.dirty_count %}disabled{% endif %}>Mark 1 clean</button>
+    {% elif item.dirty_count %}
+      <button name="state" value="clean">Mark clean</button>
+    {% else %}
+      <button name="state" value="dirty">Mark dirty</button>
+    {% endif %}
+  </form>
 {% endmacro %}

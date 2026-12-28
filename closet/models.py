@@ -17,6 +17,7 @@ class Base(DeclarativeBase):
 class Item(Base):
     __tablename__ = "item"
     __table_args__ = (
+        CheckConstraint("dirty_count BETWEEN 0 AND quantity"),
         CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch')"),
     )
 
@@ -35,17 +36,23 @@ class Item(Base):
     lounge: Mapped[bool] = mapped_column(default=False)
     gym: Mapped[bool] = mapped_column(default=False)
     other: Mapped[bool] = mapped_column(default=False)
-    dirty: Mapped[bool] = mapped_column(default=False)
+    dirty_count: Mapped[int] = mapped_column(default=0)
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(default=1)
     created_at: Mapped[str] = mapped_column(default=now)
 
     @property
+    def clean_count(self):
+        return self.quantity - self.dirty_count
+
+    @property
     def availability(self):
         if self.archived_at:
             return "Archived"
-        return "Dirty" if self.dirty else "Clean"
+        if not self.clean_count:
+            return "Dirty"
+        return "Mixed" if self.dirty_count else "Clean"
 
 
 class Draft(Base):

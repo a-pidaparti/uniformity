@@ -216,7 +216,7 @@ def create_app():
                 query = query.where(Item.category == category)
             query = query.where(Item.archived_at.is_not(None) if state == "archived" else Item.archived_at.is_(None))
             if state in {"clean", "dirty"}:
-                query = query.where(Item.dirty == (state == "dirty"))
+                query = query.where(Item.dirty_count > 0 if state == "dirty" else Item.dirty_count < Item.quantity)
             items = db.scalars(query).all()
         return templates.TemplateResponse(
             request, "closet.html", dict(items=items, q=q, category=category, state=state)
@@ -234,7 +234,8 @@ def create_app():
         return {
             "items": [dict(id=item.id, name=item.name, category=item.category, subtype=item.subtype,
                            brand=item.brand, color=item.color, size=item.size, tags=item.tags,
-                           quantity=item.quantity, availability=item.availability,
+                           quantity=item.quantity, clean_count=item.clean_count,
+                           dirty_count=item.dirty_count, availability=item.availability,
                            contexts=[key for key in CONTEXTS if getattr(item, key)])
                       for item in items[:limit]],
             "next_offset": offset + limit if len(items) > limit else None,
@@ -403,18 +404,27 @@ def create_app():
         return redirect("/")
 
     @app.post("/items/laundry")
-    def laundry(ids: Annotated[list[str], Form()], state: Annotated[str, Form()], back: Annotated[str, Form()] = ""):
-        if state not in {"clean", "dirty"}:
+    def laundry(request: Request, ids: Annotated[list[str], Form()], state: Annotated[str, Form()],
+                back: Annotated[str, Form()] = ""):
+        if state not in {"clean", "dirty", "clean_all"}:
             raise HTTPException(422, "Choose clean or dirty.")
         with write_transaction(engine) as db:
             for item_id in set(ids):
                 item = load_row(db, Item, item_id)
                 if item.archived_at:
                     raise HTTPException(409, "Restore the archived item before changing laundry status.")
-                item.dirty = state == "dirty"
-                item.revision += 1
-        path = f"/items/{ids[0]}" if back == "item" and len(ids) == 1 else "/"
-        return redirect(path)
+                if state == "clean_all":
+                    count = 0
+                elif state == "dirty":
+                    count = min(item.quantity, item.dirty_count + 1)
+                else:
+                    count = max(0, item.dirty_count - 1)
+                if count != item.dirty_count:
+                    item.dirty_count = count
+                    item.revision += 1
+        if back == "item" and len(ids) == 1:
+            return redirect(f"/items/{ids[0]}")
+        return redirect("/?" + request.url.query if request.url.query else "/")
 
     @app.post("/items/{item_id}")
     def save_item(
@@ -431,6 +441,8 @@ def create_app():
                 raise HTTPException(409, "This item belongs to a previous outfit. Its category is fixed.")
             for field, value in values.items():
                 setattr(item, field, value)
+            # New copies are clean. When shrinking, keep as many dirty copies as fit.
+            item.dirty_count = min(item.dirty_count, item.quantity)
             if staged:
                 attach_photo(db, item, staged)
             item.revision += 1
@@ -528,7 +540,7 @@ def create_app():
 
     # ponytail: the picker and Codex share the same eligibility rules.
     def eligible_items(db):
-        clean = select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False))
+        clean = select(Item).where(Item.archived_at.is_(None), Item.dirty_count < Item.quantity)
         return db.scalars(clean.order_by(Item.name)).all()
 
     @app.get("/outfits")

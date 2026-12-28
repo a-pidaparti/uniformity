@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import photo %}
+{% from 'macros.html' import photo, laundry %}
 {% block title %}Inventory · Closet{% endblock %}
 {% block content %}
 <header class="heading">
@@ -25,25 +25,28 @@
   <button type="submit">Filter</button>
 </form>
 {% if items %}
-  <form id="bulk" method="post" action="/items/laundry"></form>
-  {% if items|selectattr('dirty')|rejectattr('archived_at')|list %}
-    <div class="bulk"><button form="bulk" name="state" value="clean">Mark selected clean</button></div>
+  {% set action = '/items/laundry' ~ ('?' ~ request.url.query if request.url.query else '') %}
+  <form id="bulk" method="post" action="{{ action }}"></form>
+  {% if items|selectattr('dirty_count')|rejectattr('archived_at')|list %}
+    <div class="bulk"><button form="bulk" name="state" value="clean_all">Clean all copies of selected items</button></div>
   {% endif %}
   <section class="cards" aria-label="Closet items">
     {% for item in items %}
-      <article class="card">
-        <a href="/items/{{ item.id }}">{{ photo(item) }}</a>
+      <article class="card" id="item-{{ item.id }}">
+        <a href="/items/{{ item.id }}" class="inventory-photo">
+          {{ photo(item) }}
+          {% if item.quantity > 1 %}
+            <span class="clean-count" title="{{ item.clean_count }} of {{ item.quantity }} clean" aria-hidden="true">({{ item.clean_count }})</span>
+          {% endif %}
+        </a>
         <div class="card-info">
           <div class="card-meta"><span>{{ categories[item.category] }}</span><span class="status {{ item.availability|lower }}">{{ item.availability }}</span></div>
-          <h2><a href="/items/{{ item.id }}">{{ item.name }}</a> · ×{{ item.quantity }}</h2>
+          <h2><a href="/items/{{ item.id }}">{{ item.name }}</a></h2>
           {% if item.brand or item.color or item.size %}<p>{{ [item.brand, item.color, item.size]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
           {% if not item.archived_at %}
             <div class="card-actions">
-              <form action="/items/laundry" method="post">
-                <input type="hidden" name="ids" value="{{ item.id }}">
-                <button name="state" value="{{ 'clean' if item.dirty else 'dirty' }}">Mark {{ 'clean' if item.dirty else 'dirty' }}</button>
-              </form>
-              {% if item.dirty %}
+              {{ laundry(item, action ~ '#item-' ~ item.id) }}
+              {% if item.dirty_count %}
                 <label class="check"><input type="checkbox" name="ids" value="{{ item.id }}" form="bulk" aria-label="Select {{ item.name }} for laundry"> Select</label>
               {% endif %}
             </div>

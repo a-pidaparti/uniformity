@@ -41,6 +41,7 @@ nav a[aria-current="page"] { text-decoration: underline; color: var(--ink); }
 .panel { padding: 1.15rem; }
 .toolbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 0.75rem; margin-bottom: 1.35rem; }
 .bulk { margin: 0 0 0.85rem; }
+.bulk:not(:has(~ .cards input[form="bulk"]:checked)) { display: none; }
 label { display: grid; gap: 0.3rem; font-size: 0.88rem; font-weight: 650; }
 :is(input:not([type=checkbox], [type=radio]), select, textarea), button, .button {
   font: inherit; min-height: 2.6rem; border: 1px solid #555e58; border-radius: 0.36rem;
@@ -56,7 +57,18 @@ button:hover, .button:hover { background: #292e2b; }
 .primary:hover { background: var(--accent-hover); }
 .danger { color: #ff9892; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; }
-.card { overflow: hidden; }
+.card { overflow: hidden; scroll-margin-top: 1rem; }
+.inventory-photo { display: block; position: relative; text-decoration: none; }
+.clean-count {
+  position: absolute; top: 0.5rem; left: 0.5rem; padding: 0.18rem 0.55rem;
+  color: white; background: #101713e6; border: 1px solid #ffffff40; border-radius: 1rem;
+  font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.laundry { display: flex; flex-wrap: wrap; gap: 0.4rem; width: 100%; }
+.laundry p { flex-basis: 100%; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.laundry button { flex: 1 0 auto; min-height: 2.75rem; padding-inline: 0.45rem; }
+.laundry button:enabled[value="clean"] { color: #ace5bf; }
+.laundry button:enabled[value="dirty"] { color: #ffc2a4; }
 .card-info { display: grid; gap: 0.45rem; padding: 0.9rem; }
 .card-info h2 a { color: var(--ink); text-decoration: none; }
 .card-info h2 a:hover { text-decoration: underline; }
@@ -69,6 +81,7 @@ button:hover, .button:hover { background: #292e2b; }
 .check { display: flex; align-items: center; }
 .status { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 1rem; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
 .clean { color: #ace5bf; background: #213b2b; }
+.mixed { color: #ffe2a0; background: #40351c; }
 .dirty { color: #ffc2a4; background: #422b23; }
 .archived { color: #c7ccc6; background: #303531; }
 .empty { padding: 2.75rem 1.2rem; text-align: center; }

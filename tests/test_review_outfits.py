@@ -65,11 +65,11 @@ class ReviewAndOutfits(unittest.TestCase):
             self.client.post(path + "/approve", data={"name": "Shirt", "category": "shirt"})
         inventory = self.client.get("/").text
         self.assertIn("1 item", inventory)
-        self.assertIn("Shirt</a> · ×3", inventory)
+        self.assertIn("3 clean · 0 dirty · 3 owned", inventory)
         self.assertEqual(self.client.get("/outfits/new").text.count('name="shirt" value="' + keys[0] + '"'), 1)
         self.assertIn("Review (2)", self.client.get("/review").text)
         self.client.post("/review/" + keys[2] + "/approve", data={"name": "Jeans", "category": "pants"})
-        self.assertIn("Jeans</a> · ×1", self.client.get("/").text)
+        self.assertIn("Jeans</a></h2>", self.client.get("/").text)
         self.client.post("/review/" + keys[1] + "/discard")
         self.assertFalse((self.root / "media" / keys[1]).exists())
         self.assertNotIn(keys[1], self.client.get("/review").text)
@@ -85,14 +85,60 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertIn('id="preview"', self.client.get("/outfits").text)
         shirt = "/items/" + ids["shirt"]
         self.client.post(shirt, data={"name": "shirt", "category": "shirt", "quantity": 2, "revision": 1})
-        self.assertIn("shirt</a> · ×2", self.client.get("/").text)
+        self.assertIn("2 clean · 0 dirty · 2 owned", self.client.get("/").text)
         stale = self.client.post(shirt, data={"name": "shirt", "category": "shirt", "revision": 1},
                                  files={"photo": ("new.png", self.photo)})
         self.assertEqual(stale.status_code, 409)
         self.assertFalse(any((self.root / "media").iterdir()))
         self.assertIn(ids["shirt"], self.client.get("/outfits").text)
         self.client.post("/items/laundry", data={"ids": ids["shirt"], "state": "dirty"})
+        self.assertIn(ids["shirt"], self.client.get("/outfits/new").text)
+        self.client.post("/items/laundry", data={"ids": ids["shirt"], "state": "dirty"})
         self.assertNotIn(ids["shirt"], self.client.get("/outfits/new").text)
+
+    @patch.dict(os.environ, CLOSET_QUERY_TOKEN="test")
+    def test_laundry_per_copy(self):
+        fields = {"name": "Tee", "category": "shirt", "quantity": 3}
+        self.client.post("/items", data=fields)
+
+        def inventory():
+            return self.client.get("/api/closet", headers={"Authorization": "Bearer test"}).json()["items"][0]
+
+        key = inventory()["id"]
+        path = "/items/" + key
+
+        def check(clean):
+            item = inventory()
+            self.assertEqual((item["quantity"], item["clean_count"], item["dirty_count"]), (3, clean, 3 - clean))
+            self.assertIn(f">({clean})</span>", self.client.get("/").text)
+            self.assertIn(f"{clean} clean · {3 - clean} dirty · 3 owned", self.client.get(path).text)
+            self.assertEqual(key in self.client.get("/?state=clean").text, clean > 0)
+            self.assertEqual(key in self.client.get("/?state=dirty").text, clean < 3)
+            self.assertEqual(key in self.client.get("/outfits").text, clean > 0)
+
+        check(3)
+        for state, clean in [("dirty", 2), ("clean", 3), ("clean", 3), ("dirty", 2), ("dirty", 1),
+                             ("dirty", 0), ("dirty", 0), ("clean", 1), ("clean_all", 3)]:
+            response = self.client.post("/items/laundry?q=Tee", data={"ids": [key, key], "state": state})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.url.params["q"], "Tee")
+            check(clean)
+
+    def test_resize_and_archive_laundry(self):
+        fields = {"name": "Tee", "category": "shirt"}
+        page = self.client.post("/items", data=fields).text
+        self.assertNotIn('class="clean-count"', page)
+        key = page.split('href="/items/')[2].split('"')[0]
+        path = "/items/" + key
+        laundry = {"ids": key, "state": "dirty", "back": "item"}
+        self.assertIn("Mark clean", self.client.post("/items/laundry", data=laundry).text)
+        page = self.client.post(path, data=dict(fields, quantity=3, revision=2)).text
+        self.assertIn("2 clean · 1 dirty · 3 owned", page)
+        self.client.post("/items/laundry", data=laundry)
+        page = self.client.post(path, data=dict(fields, quantity=1, revision=4)).text
+        self.assertIn("Mark clean", page)
+        self.client.post(path + "/membership", data={"action": "archive", "revision": 5})
+        self.assertEqual(self.client.post("/items/laundry", data=laundry).status_code, 409)
 
     def test_contexts_and_private_inventory(self):
         self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black",
