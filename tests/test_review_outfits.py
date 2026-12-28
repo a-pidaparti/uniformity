@@ -143,6 +143,9 @@ class ReviewAndOutfits(unittest.TestCase):
     def test_contexts_and_private_inventory(self):
         self.client.post("/items", data={"name": "Denim jacket", "category": "shirt", "color": "Black",
                                           "contexts": ["work", "lounge"]})
+        inventory = self.client.get("/").text
+        self.assertIn("Denim jacket", inventory)
+        self.assertNotIn("Black", inventory)
         url = "/api/closet"
         headers = {"Authorization": "Bearer first"}
         self.assertEqual(self.client.get(url, headers=headers).status_code, 401)
@@ -150,6 +153,7 @@ class ReviewAndOutfits(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 401)
             self.assertEqual(self.client.get(url, headers={"Authorization": "Bearer second"}).status_code, 401)
             item = self.client.get(url, headers=headers).json()["items"][0]
+            self.assertEqual(item["color"], "Black")
             self.assertEqual(item["contexts"], ["work", "lounge"])
             path = "/items/" + item["id"]
             endpoint = path + "/context"

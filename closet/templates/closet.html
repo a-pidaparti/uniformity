@@ -42,7 +42,7 @@
         <div class="card-info">
           <div class="card-meta"><span>{{ categories[item.category] }}</span><span class="status {{ item.availability|lower }}">{{ item.availability }}</span></div>
           <h2><a href="/items/{{ item.id }}">{{ item.name }}</a></h2>
-          {% if item.brand or item.color or item.size %}<p>{{ [item.brand, item.color, item.size]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
+          {% if item.brand or item.size %}<p>{{ [item.brand, item.size]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
           {% if not item.archived_at %}
             <div class="card-actions">
               {{ laundry(item, action ~ '#item-' ~ item.id) }}
