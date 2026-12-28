@@ -7,14 +7,16 @@ from sqlalchemy.orm import Session
 
 CONTEXTS = ("work", "bar", "lounge", "gym", "other")
 CATEGORIES = {
-    "shirt": "Shirts", "pants": "Pants", "shoes": "Shoes", "watch": "Watches"
+    "shirt": "Shirts", "overlayer": "Overlayers", "underlayer": "Underlayers",
+    "pants": "Pants", "shoes": "Shoes", "watch": "Watches"
 }
 SLOTS = {
-    "shirt": ("Shirt", "shirt", True),
+    "overlayer": ("Overlayer", "overlayer", False),
+    "shirt": ("Shirt", "shirt", False),
+    "underlayer": ("Underlayer", "underlayer", False),
     "pants": ("Pants", "pants", True),
     "shoes": ("Shoes", "shoes", True),
     "watch": ("Watch", "watch", False),
-    "layer": ("Layer", "shirt", False),
 }
 
 

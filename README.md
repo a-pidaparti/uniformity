@@ -3,6 +3,9 @@
 Private, single-user web app for a locally stored wardrobe. This build includes
 inventory, photos, manual rotation and crop, laundry status, and saved outfits.
 Inventory entries support searchable sizes and a quantity for identical garments.
+Use Overlayers for overshirts, hoodies and quarter-zips, and Underlayers for
+basic tees or undershirts worn beneath another top. Outfits can pair a shirt
+with either layer or put an overlayer directly over an underlayer.
 Search by name, tag, context (such as Gym or Lounge), brand, size or color.
 Choose Clean to limit results to items with at least one clean copy.
 For multiple copies, the number on the photo shows how many are clean. Mark

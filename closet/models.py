@@ -18,7 +18,7 @@ class Item(Base):
     __tablename__ = "item"
     __table_args__ = (
         CheckConstraint("dirty_count BETWEEN 0 AND quantity"),
-        CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch')"),
+        CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch', 'overlayer', 'underlayer')"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)

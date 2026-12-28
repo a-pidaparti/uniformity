@@ -24,7 +24,16 @@ class LaundryMigration(unittest.TestCase):
                     [("a", 1), ("b", 0)])
                 sql("""INSERT INTO photo (id, item_id, width, height, created_at)
                        VALUES ('photo', 'a', 100, 100, '2025')""")
+                sql("INSERT INTO outfit VALUES ('o', 'Saved', '', 1, '2025')")
+                sql("INSERT INTO outfit_item VALUES ('o', 'layer', 'a')")
                 command.upgrade(config, "head")
+                self.assertEqual(sql("SELECT item_id FROM outfit_item WHERE slot='layer'").scalar(), "a")
+                self.assertEqual(sql("SELECT category FROM item WHERE id='a'").scalar(), "shirt")
+                self.assertEqual(sql("PRAGMA foreign_key_check").all(), [])
+                with self.assertRaises(IntegrityError):
+                    sql("UPDATE item SET category='unknown'")
+                with self.assertRaises(IntegrityError):
+                    sql("UPDATE item SET quantity=0 WHERE id='b'")
                 self.assertEqual(sql("SELECT quantity, dirty_count FROM item ORDER BY id").all(), [(3, 3), (3, 0)])
                 self.assertEqual(sql("SELECT item_id FROM photo").scalar(), "a")
                 for count in (-1, 4):

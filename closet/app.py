@@ -536,7 +536,8 @@ def create_app():
             for outfit, slot, item in rows:
                 picks = entries.setdefault(outfit, {})
                 if slot is not None:
-                    picks[slot] = item
+                    # Previously saved outfits used "layer" for the outer shirt.
+                    picks["overlayer" if slot == "layer" else slot] = item
         return templates.TemplateResponse(request, "outfits.html", dict(entries=entries.items()))
 
     # ponytail: the picker and Codex share the same eligibility rules.
@@ -581,9 +582,11 @@ def create_app():
         pants: Annotated[str, Form()] = "",
         shoes: Annotated[str, Form()] = "",
         watch: Annotated[str, Form()] = "",
-        layer: Annotated[str, Form()] = "",
+        overlayer: Annotated[str, Form()] = "",
+        underlayer: Annotated[str, Form()] = "",
     ):
-        picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch, layer=layer)
+        picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch,
+                     overlayer=overlayer, underlayer=underlayer)
         with Session(engine) as db:
             eligible = eligible_items(db)
         candidates = {

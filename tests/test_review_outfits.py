@@ -235,6 +235,30 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertEqual(rejected.status_code, 422)
         self.assertIn("print", rejected.json()["detail"])
 
+    def test_layer_categories_and_outfit(self):
+        ids = {}
+        for category, name in (("overlayer", "Hoodie"), ("underlayer", "Tee"),
+                               ("pants", "Jeans"), ("shoes", "Boots")):
+            response = self.client.post("/items", data={"name": name, "category": category})
+            self.assertEqual(response.status_code, 200)
+            page = self.client.get("/?category=" + category).text
+            self.assertIn("1 item", page)
+            self.assertIn(name + "</a>", page)
+            ids[category] = page.split('href="/items/')[2].split('"')[0]
+        picker = self.client.get("/outfits").text
+        for slot in ("overlayer", "underlayer"):
+            self.assertIn(slot, codex.ITEM_FIELDS["category"]["enum"])
+            self.assertIn(f'name="{slot}" value="{ids[slot]}"', picker)
+            self.assertIn(f'value="{slot}" selected', self.client.get("/items/" + ids[slot]).text)
+        with patch("closet.codex.run_codex") as cli:
+            cli.return_value = dict(ids, shirt=None, watch=None, why="Hoodie over a tee.")
+            result = self.client.post("/outfits/suggest", data={"underlayer": ids["underlayer"]})
+            self.assertEqual(result.json(), cli.return_value)
+            self.assertIn('"pinned_slots": ["underlayer"]', cli.call_args.args[3])
+        self.client.post("/items/laundry", data={"ids": ids["overlayer"], "state": "dirty"})
+        self.assertNotIn(ids["overlayer"], self.client.get("/outfits").text)
+        self.assertEqual(self.client.post("/outfits/suggest").status_code, 503)
+
     def test_context_and_forecast(self):
         ids = {}
         for category in ("shirt", "pants", "shoes"):
@@ -244,7 +268,7 @@ class ReviewAndOutfits(unittest.TestCase):
             self.client.post("/review/" + key + "/approve", data={"name": category, "category": category})
         self.client.post("/items/" + ids["shirt"] + "/context", data={"context": "work"})
         with patch("closet.weather.forecast") as provider, patch("closet.codex.run_codex") as cli:
-            cli.return_value = dict(ids, layer=None, watch=None, why="Appropriate for the setting.")
+            cli.return_value = dict(ids, overlayer=None, underlayer=None, watch=None, why="Appropriate for the setting.")
             self.client.post("/outfits/suggest", data={"context": " "})
             provider.assert_not_called()
             self.assertNotIn("wearing_context", cli.call_args.args[3])
