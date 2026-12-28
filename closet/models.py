@@ -25,6 +25,7 @@ class Item(Base):
     category: Mapped[str]
     subtype: Mapped[str] = mapped_column(default="")
     brand: Mapped[str] = mapped_column(default="")
+    size: Mapped[str] = mapped_column(String(80), default="")
     color: Mapped[str] = mapped_column(default="")
     tags: Mapped[str] = mapped_column(default="")
     notes: Mapped[str] = mapped_column(default="")

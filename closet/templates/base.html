@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Closet{% endblock %}</title>
-  <link rel="stylesheet" href="/static/closet.css">
+  <link rel="stylesheet" href="/static/closet.css?v=3">
 </head>
 <body>
   <header class="topbar">
     <div class="shell topbar-inner">
-      <a class="wordmark" href="/">Closet<span>.</span></a>
+      <a class="wordmark" href="/">Closet<span>.</span>{% if request.url.port == 8081 %} <small class="test-label">Test wardrobe</small>{% endif %}</a>
       <nav aria-label="Main navigation">
         <a href="/"{% if not request.url.path.startswith('/outfits') %} aria-current="page"{% endif %}>Inventory</a>
         <a href="/outfits"{% if request.url.path.startswith('/outfits') %} aria-current="page"{% endif %}>Outfits</a>

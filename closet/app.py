@@ -12,11 +12,13 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from PIL import Image
 from sqlalchemy import delete, or_, select, text
 from sqlalchemy.orm import Session
 
+from closet import codex
 from closet.models import Item, Outfit, OutfitItem, Photo, now
-from closet.photos import MAX_UPLOAD, PhotoError, adjust_display, prepare_adjustment, prepare_upload
+from closet.photos import MAX_UPLOAD, PhotoError, adjust_display, decode_upload, prepare_adjustment, prepare_upload
 from closet.storage import CATEGORIES, SLOTS, make_engine, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
@@ -87,20 +89,24 @@ def photo_adjustment(
     return angle, left, top, right, bottom
 
 
+ITEM_LIMITS = {"name": 120, "subtype": 80, "color": 80, "brand": 100, "size": 80, "tags": 300}
+
+
 def item_values(
-    name: Annotated[str, Form(max_length=120)],
+    name: Annotated[str, Form(max_length=ITEM_LIMITS["name"])],
     category: Annotated[str, Form()],
-    brand: Annotated[str, Form(max_length=100)] = "",
-    color: Annotated[str, Form(max_length=80)] = "",
-    subtype: Annotated[str, Form(max_length=80)] = "",
-    tags: Annotated[str, Form(max_length=300)] = "",
+    brand: Annotated[str, Form(max_length=ITEM_LIMITS["brand"])] = "",
+    size: Annotated[str, Form(max_length=ITEM_LIMITS["size"])] = "",
+    color: Annotated[str, Form(max_length=ITEM_LIMITS["color"])] = "",
+    subtype: Annotated[str, Form(max_length=ITEM_LIMITS["subtype"])] = "",
+    tags: Annotated[str, Form(max_length=ITEM_LIMITS["tags"])] = "",
     notes: Annotated[str, Form(max_length=2000)] = "",
 ):
     if category not in CATEGORIES:
         raise HTTPException(422, "Choose a clothing category.")
     return dict(
         name=validate_name(name), category=category, brand=brand.strip(),
-        color=color.strip(), subtype=subtype.strip(), tags=tags.strip(), notes=notes.strip(),
+        size=size.strip(), color=color.strip(), subtype=subtype.strip(), tags=tags.strip(), notes=notes.strip(),
     )
 
 
@@ -175,12 +181,17 @@ def create_app():
 
     @app.middleware("http")
     async def protect(request, call_next):
-        if request.headers.get("host") != parsed.netloc:
+        host = request.headers.get("host")
+        expected_origin = origin
+        if (origin in {"http://homebase.taild38770.ts.net:8080", "http://homebase.taild38770.ts.net:8081"}
+                and host == f"homebase:{parsed.port}"):
+            expected_origin = f"http://{host}"
+        elif host != parsed.netloc:
             return JSONResponse({"detail": "Invalid host."}, 400)
         if owner and request.headers.getlist("tailscale-user-login") != [owner]:
             return JSONResponse({"detail": "Access denied."}, 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
-            if request.headers.get("origin") != origin:
+            if request.headers.get("origin") != expected_origin:
                 return JSONResponse({"detail": "This form must be submitted from the closet app."}, 403)
             try:
                 length = int(request.headers.get("content-length", "0"))
@@ -214,7 +225,7 @@ def create_app():
             if q.strip():
                 query = query.where(or_(*(
                     field.icontains(q.strip(), autoescape=True)
-                    for field in (Item.name, Item.brand, Item.tags, Item.color)
+                    for field in (Item.name, Item.brand, Item.tags, Item.color, Item.size)
                 )))
             if category:
                 query = query.where(Item.category == category)
@@ -241,6 +252,28 @@ def create_app():
                 select(Outfit.name).join(OutfitItem).where(OutfitItem.item_id == item_id).order_by(Outfit.name)
             ).all()
         return templates.TemplateResponse(request, "item.html", dict(item=item, affected=affected))
+
+    @app.post("/items/analyze")
+    def analyze_item(photo: UploadFile):
+        try:
+            _, _, image = decode_upload(photo)
+        except PhotoError as error:
+            return JSONResponse({"detail": str(error)}, status_code=422)
+        with codex.workspace() as folder:
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            image.info.clear()
+            path = folder / "item.png"
+            image.save(path)
+            result = codex.describe_item(path, CATEGORIES)
+
+        suggestions = {}
+        for field, limit in ITEM_LIMITS.items():
+            value = (result[field] or "").strip()
+            if value and len(value) <= limit:
+                suggestions[field] = value
+        if result["category"] in CATEGORIES:
+            suggestions["category"] = result["category"]
+        return suggestions
 
     @app.post("/items")
     def add_item(values: Annotated[dict, Depends(item_values)], photo: UploadFile | None = None):
@@ -309,6 +342,20 @@ def create_app():
                 raise HTTPException(404, "Add a photo before editing it.")
         return templates.TemplateResponse(request, "photo.html", dict(item=item))
 
+    @app.post("/items/{item_id}/photos/{photo_id}/suggest")
+    def suggest_photo(item_id: str, photo_id: str, revision: Annotated[int, Form()]):
+        with Session(engine) as db:
+            item = load_row(db, Item, item_id)
+            check_revision(item, revision)
+            if not item.photo_id or item.photo_id != photo_id:
+                raise HTTPException(409, "Reopen the current photo.")
+        with codex.workspace() as folder:
+            path = folder / "garment.png"
+            with Image.open(media / photo_id / "display.webp") as image:
+                image.thumbnail((1024, 1024))
+                image.save(path)
+            return codex.suggest_photo(os.environ.get("CLOSET_CODEX", "codex"), folder, path)
+
     @app.post("/items/{item_id}/photos/{photo_id}/edit")
     @app.post("/items/{item_id}/photos/{photo_id}/apply")
     def adjust_photo(
@@ -369,6 +416,32 @@ def create_app():
         return templates.TemplateResponse(
             request, "builder.html", dict(outfit=outfit, selected=selected, eligible=eligible)
         )
+
+    @app.exception_handler(codex.SuggestionError)
+    async def suggestion_error(request, error):
+        return JSONResponse({"detail": str(error)}, status_code=503)
+
+    @app.post("/outfits/suggest")
+    def suggest_outfit(
+        name: Annotated[str, Form(max_length=120)] = "",
+        notes: Annotated[str, Form(max_length=2000)] = "",
+        shirt: Annotated[str, Form()] = "",
+        pants: Annotated[str, Form()] = "",
+        shoes: Annotated[str, Form()] = "",
+        watch: Annotated[str, Form()] = "",
+        layer: Annotated[str, Form()] = "",
+    ):
+        picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch, layer=layer)
+        with Session(engine) as db:
+            eligible = db.scalars(
+                select(Item).where(Item.archived_at.is_(None), Item.dirty.is_(False)).order_by(Item.name)
+            ).all()
+        candidates = {
+            slot: [item for item in eligible if item.category == category]
+            for slot, (_, category, _) in SLOTS.items()
+        }
+        pinned = {slot: value for slot, value in picks.items() if value}
+        return codex.suggest_outfit(candidates, f"{name} {notes}", pinned)
 
     @app.post("/outfits")
     def create_outfit(values: Annotated[tuple, Depends(outfit_values)]):

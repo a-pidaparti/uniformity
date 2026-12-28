@@ -11,17 +11,18 @@
 <form class="panel form-stack" id="photo-form" action="/items/{{ item.id }}/photos/{{ item.photo_id }}/apply"
       data-preview="/items/{{ item.id }}/photos/{{ item.photo_id }}/edit" method="post">
   <input type="hidden" name="revision" value="{{ item.revision }}">
-  <label>Clockwise rotation in degrees<input type="number" name="angle" min="-180" max="180" step="0.5" value="0" required></label>
+  <label>Clockwise rotation in degrees<input type="number" name="angle" min="-180" max="180" step="0.1" value="0" required></label>
   <div class="fields">
     {% for side in ['top', 'right', 'bottom', 'left'] %}
-    <label>Crop {{ side }} (%)<input type="number" name="{{ side }}" min="0" max="85" step="0.5" value="0" required></label>
+    <label>Crop {{ side }} (%)<input type="number" name="{{ side }}" min="0" max="85" step="0.1" value="0" required></label>
     {% endfor %}
   </div>
   <p id="photo-status" role="status"></p>
   <div class="photo-actions">
+    <button type="button" id="suggest-photo">Suggest adjustments with Codex</button>
     <button type="button" id="preview-button">Preview</button>
     <button class="primary" type="submit" id="apply-photo" disabled>Use edited photo</button>
   </div>
 </form>
-<script src="/static/photo.js" defer></script>
+<script src="/static/photo.js?v=2" defer></script>
 {% endblock %}

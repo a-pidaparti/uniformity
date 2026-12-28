@@ -7,7 +7,7 @@
   <a class="button primary" href="/items/new">Add item</a>
 </header>
 <form class="toolbar panel" action="/" method="get">
-  <label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name, brand, color, or tag"></label>
+  <label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name, brand, size, color, or tag"></label>
   <label>Category<select name="category">
     <option value="">All categories</option>
     {% for key, label in categories.items() %}
@@ -33,7 +33,7 @@
         <div class="card-info">
           <div class="card-meta"><span>{{ categories[item.category] }}</span><span class="status {{ item.availability|lower }}">{{ item.availability }}</span></div>
           <h2><a href="/items/{{ item.id }}">{{ item.name }}</a></h2>
-          {% if item.brand or item.color %}<p>{{ [item.brand, item.color]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
+          {% if item.brand or item.color or item.size %}<p>{{ [item.brand, item.color, item.size]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
           {% if not item.archived_at %}
             <div class="card-actions">
               <form action="/items/laundry" method="post">

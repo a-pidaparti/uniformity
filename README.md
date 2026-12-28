@@ -2,7 +2,20 @@
 
 Private, single-user web app for a locally stored wardrobe. This build includes
 inventory, photos, manual rotation and crop, laundry status, and saved outfits.
-The ChatGPT pilot is a separate script. The web UI does not yet make AI requests.
+The inventory supports searchable size labels and the interface uses dark mode.
+On Add item, paste or upload a photo to prefill garment details. Automatic
+analysis sends a resized copy to Codex. Uncheck automatic suggestions before
+choosing a photo for manual entry. Review the highlighted fields before saving.
+Outfit suggestions, item details and photo adjustments use the desktop Codex CLI with
+GPT-6 Luna at low reasoning effort. The outfit action sends clean item details,
+the outfit name and notes. The photo action sends a resized copy of the selected
+image. Review suggestions before saving. Both actions use the signed-in ChatGPT
+account and consume plan limits.
+
+On Homebase, the Uniformity scheduled task runs scripts/start_windows.py at
+Windows sign-in. Tailscale Serve forwards the private HTTP address
+http://homebase.taild38770.ts.net:8080 to the loopback listener. The desktop
+launcher writes startup logs to .venv/host.log.
 
 ## Start locally
 
@@ -58,5 +71,4 @@ This invokes two Codex runs using synthetic inputs. The check uses subscription
 limits and makes no closet data available to the CLI. The result indicates whether
 the environment can return a structured outfit and visually analyze a tilted
 photo. Passing this pilot does not establish performance on all clothing
-photographs. A production worker, queue, privacy settings, and app actions still
-need to be integrated after the pilot.
+photographs.

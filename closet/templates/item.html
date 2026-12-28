@@ -10,20 +10,38 @@
 <div class="detail">
   <form class="panel form-stack" action="{{ '/items/' ~ item.id if item else '/items' }}" method="post" enctype="multipart/form-data">
     {% if item %}<input type="hidden" name="revision" value="{{ item.revision }}">{% endif %}
+    <section id="item-photo" class="item-photo" tabindex="0" aria-label="Item photo">
+      <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }}
+        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
+      </label>
+      <div id="photo-tools" hidden>
+        <p>Paste an image with Ctrl+V or ⌘V, or choose a file.</p>
+        {% if not item %}
+        <label class="analysis-choice">
+          <input type="checkbox" id="analyze-photo" checked>
+          Send a resized photo to Codex for automatic suggestions
+        </label>
+        {% endif %}
+        <img id="pending-photo" alt="Selected photo" hidden>
+        <div class="photo-actions">
+          <button type="button" id="clear-photo" hidden>Remove selection</button>
+          <button type="button" id="retry-photo" hidden>Retry analysis</button>
+        </div>
+        <p id="item-photo-status" role="status"></p>
+      </div>
+    </section>
+    <script src="/static/item.js" defer></script>
     <label>Name<input name="name" value="{{ item.name if item else '' }}" required maxlength="120"></label>
     <label>Category<select name="category" required>
       {% if not item %}<option value="" disabled selected>Select a category</option>{% endif %}
       {% for key, label in categories.items() %}<option value="{{ key }}" {% if item and key == item.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
     <div class="fields">
-      {% for key, label, max_length in [('subtype','Subtype',80), ('brand','Brand',100), ('color','Color',80), ('tags','Tags',300)] %}
+      {% for key, label, max_length in [('subtype','Subtype',80), ('brand','Brand',100), ('size','Size',80), ('color','Color',80), ('tags','Tags',300)] %}
         <label>{{ label }}<input name="{{ key }}" value="{{ item|attr(key) if item else '' }}" maxlength="{{ max_length }}"></label>
       {% endfor %}
     </div>
     <label>Notes<textarea name="notes" maxlength="2000" rows="3">{{ item.notes if item else '' }}</textarea></label>
-    <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }}
-      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
-    </label>
     <button class="primary" type="submit">{{ 'Save changes' if item else 'Add to closet' }}</button>
   </form>
   {% if item %}

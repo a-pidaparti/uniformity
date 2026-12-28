@@ -1,49 +1,16 @@
 """Check signed-in Codex with a synthetic outfit and photo. Uses plan limits."""
 
 import argparse
-import json
-import os
 from pathlib import Path
+import sys
 import subprocess
 from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw
 
 
-def subscription_env():
-    return {
-        key: value for key, value in os.environ.items()
-        if key not in {"OPENAI_API_KEY", "CODEX_API_KEY"}
-    }
-
-
-def run_codex(executable, root, schema, prompt, image=None):
-    schema_file = root / "schema.json"
-    schema_file.write_text(json.dumps(schema))
-    output = root / "result.json"
-    output.unlink(missing_ok=True)
-    args = [
-        executable, "exec", "--ephemeral", "--sandbox", "read-only",
-        "--config", 'forced_login_method="chatgpt"',
-        "--skip-git-repo-check", "--output-schema", str(schema_file),
-        "--output-last-message", str(output),
-    ]
-    if image:
-        args.extend(["--image", str(image)])
-    args.append(prompt)
-    result = subprocess.run(
-        args, cwd=root, capture_output=True, text=True, timeout=180, env=subscription_env()
-    )
-    if result.returncode != 0 or not output.is_file():
-        raise RuntimeError(result.stderr.strip()[-1500:] or "Codex did not produce a result.")
-    return json.loads(output.read_text())
-
-
-def schema(properties):
-    return {
-        "type": "object", "properties": properties,
-        "required": list(properties), "additionalProperties": False,
-    }
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from closet.codex import run_codex, schema, subscription_env, suggest_photo
 
 
 def check_outfit(executable, root):
@@ -77,16 +44,7 @@ def check_photo(executable, root):
     path = root / "tilted-test.png"
     image.rotate(-14, resample=Image.Resampling.BICUBIC, fillcolor="#e9e6e0").save(path)
     fields = ("angle", "left", "top", "right", "bottom")
-    result = run_codex(
-        executable, root, schema({field: {"type": "number"} for field in fields}),
-        "Inspect this synthetic garment silhouette. Return the clockwise rotation in degrees that makes "
-        "the shirt upright (negative for counterclockwise). Then return left, top, right and bottom crop "
-        "insets as percentages of the canvas after rotation with expansion. Leave a margin around the "
-        "whole shirt. Use the requested structured response. Do not edit the image yourself.",
-        path,
-    )
-    if set(result) != set(fields) or not all(type(value) in (float, int) for value in result.values()):
-        raise ValueError("Photo result did not return a complete numeric transform.")
+    result = suggest_photo(executable, root, path)
     angle = result["angle"]
     crop = [result[side] for side in fields[1:]]
     if not (-20 <= angle <= -8 and all(0 <= value <= 50 for value in crop)):

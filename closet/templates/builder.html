@@ -10,6 +10,12 @@
     <label>Outfit name<input name="name" value="{{ outfit.name if outfit else '' }}" maxlength="120" required></label>
     <label>Notes<input name="notes" value="{{ outfit.notes if outfit else '' }}" maxlength="2000"></label>
   </div>
+  <div class="panel form-stack">
+    <button type="button" id="suggest-outfit">Suggest outfit with Codex</button>
+    <p>Uses the outfit name, notes and clean inventory. Selected items stay pinned.</p>
+    <p id="outfit-status" role="status"></p>
+  </div>
+  <script src="/static/outfit.js" defer></script>
   {% for slot, (label, category, required) in slots.items() %}
     {% set active = selected.get(slot) %}
     {% set candidates = eligible|selectattr('category','equalto',category)|list %}
@@ -26,7 +32,7 @@
           {% for item in candidates %}
             <label class="pick">
               <input type="radio" name="{{ slot }}" value="{{ item.id }}" {% if required %}required{% endif %} {% if active and active.id == item.id %}checked{% endif %}>
-              {{ photo(item) }}<span>{{ item.name }}</span>
+              {{ photo(item) }}<span>{{ item.name }}{% if item.size %} · {{ item.size }}{% endif %}</span>
             </label>
           {% endfor %}
         </div>

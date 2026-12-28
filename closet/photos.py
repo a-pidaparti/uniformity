@@ -1,3 +1,4 @@
+from io import BytesIO
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
@@ -26,28 +27,32 @@ def render_variants(image, staged):
         variant.save(staged / (name + ".webp"), quality=88, method=4)
 
 
+def decode_upload(upload):
+    data = upload.file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise PhotoError("Use a photo smaller than 25 MiB.")
+    try:
+        with Image.open(BytesIO(data)) as image:
+            mime = ALLOWED.get(image.format)
+            if mime is None:
+                raise PhotoError("Choose a JPEG, PNG, WebP, or HEIC photo.")
+            if image.width * image.height > MAX_PIXELS:
+                raise PhotoError("Use a photo under 60 megapixels.")
+            normalized = ImageOps.exif_transpose(image)
+            normalized = normalized.convert("RGBA" if "A" in normalized.getbands() or "transparency" in normalized.info else "RGB")
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
+        if isinstance(error, PhotoError):
+            raise
+        raise PhotoError("This photo could not be decoded.") from error
+    return data, mime, normalized
+
+
 def prepare_upload(media: Path, upload):
     photo_id = new_id()
     staged = Path(mkdtemp(dir=media, prefix=".upload-"))
     try:
-        data = upload.file.read(MAX_UPLOAD + 1)
-        if len(data) > MAX_UPLOAD:
-            raise PhotoError("Use a photo smaller than 25 MiB.")
-        original = staged / "original"
-        original.write_bytes(data)
-        try:
-            with Image.open(original) as image:
-                mime = ALLOWED.get(image.format)
-                if mime is None:
-                    raise PhotoError("Choose a JPEG, PNG, WebP, or HEIC photo.")
-                if image.width * image.height > MAX_PIXELS:
-                    raise PhotoError("Use a photo under 60 megapixels.")
-                normalized = ImageOps.exif_transpose(image)
-                normalized = normalized.convert("RGBA" if "A" in normalized.getbands() or "transparency" in normalized.info else "RGB")
-        except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
-            if isinstance(error, PhotoError):
-                raise
-            raise PhotoError("This photo could not be decoded.") from error
+        data, mime, normalized = decode_upload(upload)
+        (staged / "original").write_bytes(data)
         render_variants(normalized, staged)
         return Photo(id=photo_id, original_type=mime, width=normalized.width, height=normalized.height), staged
     except BaseException:

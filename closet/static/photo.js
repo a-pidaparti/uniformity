@@ -50,3 +50,27 @@ preview.addEventListener('click', async () => {
     preview.disabled = false;
   }
 });
+
+const suggest = document.querySelector('#suggest-photo');
+suggest.addEventListener('click', async () => {
+  clearPreview();
+  const requestRevision = revision;
+  suggest.disabled = true;
+  status.textContent = 'Asking Codex to inspect the photo…';
+  try {
+    const response = await fetch(form.dataset.preview.replace(/edit$/, 'suggest'), {
+      method: 'POST', body: new FormData(form)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || 'Photo suggestion unavailable.');
+    if (revision !== requestRevision) return;
+    for (const [name, value] of Object.entries(result)) {
+      form.elements.namedItem(name).value = value;
+    }
+    preview.click();
+  } catch (error) {
+    if (revision === requestRevision) status.textContent = error.message;
+  } finally {
+    suggest.disabled = false;
+  }
+});
