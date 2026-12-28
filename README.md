@@ -19,16 +19,78 @@ Bulk add uploads one garment per image. Review holds pending photos until
 approval. Use the outfit builder to add optional wearing context and check
 the local forecast from Open-Meteo. The forecast and context are temporary.
 
+## Laundry and closet audits
+
+On a multi-copy card, the number in parentheses is the clean count. Each
+laundry button moves one copy. Bulk cleaning moves one per selected garment.
+Mixed stacks appear in both filters and stay eligible for outfits until the
+last clean copy is gone. Edit Quantity to change the total owned. New copies
+start clean. Reducing the total removes clean copies first.
+
+Migration 0007 treats old dirty stacks as fully dirty. It leaves every old
+wear date unknown. For internal audits, query `item.last_dirty_at` (UTC ISO
+8601, nullable). Only a successful move to dirty updates it. For example,
+
+```sql
+SELECT id, name, last_dirty_at FROM item
+WHERE archived_at IS NULL ORDER BY last_dirty_at, id;
+```
+
+[Travel closets](docs/travel-closets.md) describes the proposed packing workflow.
+
 ## Read-only inventory
 
-Set a unique random CLOSET_QUERY_TOKEN in .venv/compose.env for the main wardrobe.
-The endpoint is disabled without a token. For a ChatGPT Action, import
-[closet-api.yaml](closet-api.yaml), replace the server URL with an HTTPS endpoint
-reachable by ChatGPT, and set API key authentication to Bearer with that token.
-The private Tailnet address needs a reachable gateway for this connection.
-Use separate tokens per wardrobe. The token grants access to the whole active
-inventory. Ask “Which black jackets do I own?” after adding a black jacket.
-Use next_offset to request another page. Pending and archived items are excluded.
+Set a different random `CLOSET_QUERY_TOKEN` per wardrobe in its private
+environment and restart the app. Generate one locally with
+`python -c 'import secrets; print(secrets.token_urlsafe(32))'`.
+The Compose setup reads the main wardrobe token from `.venv/compose.env`
+and leaves queries disabled on the test service. Blank or missing tokens
+disable the endpoint. Rotate a token by changing it and restarting both the
+wardrobe and any bridge using it.
+
+`GET /api/closet` requires `Authorization: Bearer <wardrobe token>`.
+The token authorizes one whole single-user database. A conflicting forwarded
+Tailnet login is rejected. The request cannot select another account. Only
+active items are returned, including dirty ones. Drafts, notes, photos and
+audit timestamps stay private. See [the OpenAPI schema](closet-api.yaml).
+Omit filters to list everything. Combine case-insensitive substring filters
+`name`, `category`, `color` and `q` (name, subtype or tags). For example,
+`/api/closet?q=jacket&color=black&limit=30`. Repeat with the returned
+`next_offset` as `offset` until null. An empty page has `items: []`.
+
+### Connect a private ChatGPT plugin
+
+The optional [stdio bridge](scripts/closet_mcp.py) exposes one read-only MCP
+tool, `searchCloset`. It reads the main wardrobe's host and token from
+`.venv/compose.env` or environment overrides and only contacts loopback
+port 8080. Its tool schema is available through MCP `tools/list`.
+
+1. On the WSL host, install the bridge in a separate environment with
+   `python3 -m venv .venv/bridge` and
+   `.venv/bridge/bin/pip install -r requirements-mcp.txt`.
+2. Follow [Secure MCP Tunnel setup](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+   for an owner-only tunnel. Supply the absolute paths to the interpreter and
+   script as the stdio command, e.g.
+   `--mcp-command "/path/to/uniformity/.venv/bridge/bin/python /path/to/uniformity/scripts/closet_mcp.py"`.
+   Keep the tunnel client running. Its runtime key is separate from the
+   wardrobe token. Keep both secrets out of chat and the tool schema.
+3. In ChatGPT Plugins choose **Add custom MCP server**, then **Tunnel**,
+   select that tunnel and install privately. The bridge authenticates to
+   Uniformity on the owner's behalf. Anyone who can invoke the bridge can
+   read this wardrobe. Use this only with owner-exclusive access to the
+   tunnel and plugin. Shared workspaces require a separate user-authenticating
+   gateway. Do not expose the app or its forms to the public internet.
+4. In a connected chat ask “Which black jackets do I own?” Inspect the
+   `searchCloset` call for `q=jacket` and `color=black`. Add a black jacket
+   with a unique name, ask for a fresh lookup and check its name and count.
+   Mark one copy dirty and repeat to confirm the clean count changes.
+   Archive the test garment and verify it disappears on the next call.
+
+For an existing private GPT Action that still supports editing, import the
+OpenAPI file with the server URL set to your HTTPS gateway. Forward only
+`GET /api/closet` with the configured backend Host and Bearer authorization.
+Choose API key authentication with Bearer and enter the wardrobe token in
+the authentication settings.
 
 ## Homebase containers
 
