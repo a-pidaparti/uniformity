@@ -1,0 +1,9 @@
+{% macro photo(item, variant='thumb') %}
+  <div class="photobox">
+    {% if item.photo_id %}
+      <img src="/media/{{ item.photo_id }}/{{ variant }}" alt="{{ item.name }}" loading="lazy">
+    {% else %}
+      <span>No photo</span>
+    {% endif %}
+  </div>
+{% endmacro %}

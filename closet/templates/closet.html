@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import photo %}
+{% block title %}Inventory · Closet{% endblock %}
+{% block content %}
+<header class="heading">
+  <div><h1>Inventory</h1><p>{{ items|length }} {{ 'item' if items|length == 1 else 'items' }}</p></div>
+  <a class="button primary" href="/items/new">Add item</a>
+</header>
+<form class="toolbar panel" action="/" method="get">
+  <label>Search<input type="search" name="q" value="{{ q }}" placeholder="Name, brand, color, or tag"></label>
+  <label>Category<select name="category">
+    <option value="">All categories</option>
+    {% for key, label in categories.items() %}
+      <option value="{{ key }}" {% if key == category %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <label>Status<select name="state">
+    {% for key, label in [('', 'Active items'), ('clean', 'Clean'), ('dirty', 'Dirty'), ('archived', 'Archived')] %}
+      <option value="{{ key }}" {% if key == state %}selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select></label>
+  <button type="submit">Filter</button>
+</form>
+{% if items %}
+  <form id="bulk" method="post" action="/items/laundry"></form>
+  {% if items|selectattr('dirty')|rejectattr('archived_at')|list %}
+    <div class="bulk"><button form="bulk" name="state" value="clean">Mark selected clean</button></div>
+  {% endif %}
+  <section class="cards" aria-label="Closet items">
+    {% for item in items %}
+      <article class="card">
+        <a href="/items/{{ item.id }}">{{ photo(item) }}</a>
+        <div class="card-info">
+          <div class="card-meta"><span>{{ categories[item.category] }}</span><span class="status {{ item.availability|lower }}">{{ item.availability }}</span></div>
+          <h2><a href="/items/{{ item.id }}">{{ item.name }}</a></h2>
+          {% if item.brand or item.color %}<p>{{ [item.brand, item.color]|reject('equalto', '')|join(' · ') }}</p>{% endif %}
+          {% if not item.archived_at %}
+            <div class="card-actions">
+              <form action="/items/laundry" method="post">
+                <input type="hidden" name="ids" value="{{ item.id }}">
+                <button name="state" value="{{ 'clean' if item.dirty else 'dirty' }}">Mark {{ 'clean' if item.dirty else 'dirty' }}</button>
+              </form>
+              {% if item.dirty %}
+                <label class="check"><input type="checkbox" name="ids" value="{{ item.id }}" form="bulk" aria-label="Select {{ item.name }} for laundry"> Select</label>
+              {% endif %}
+            </div>
+          {% endif %}
+        </div>
+      </article>
+    {% endfor %}
+  </section>
+{% elif q or category or state %}
+  <div class="empty"><h2>No matching items</h2><a href="/">Clear filters</a></div>
+{% else %}
+  <div class="empty"><h2>Your closet is empty</h2><p>Add a shirt, pair of pants, shoes, or watch to get started.</p><a href="/items/new">Add your first item</a></div>
+{% endif %}
+{% endblock %}

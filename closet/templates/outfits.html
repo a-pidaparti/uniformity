@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import photo %}
+{% block title %}Outfits · Closet{% endblock %}
+{% block content %}
+<header class="heading">
+  <div><h1>Outfits</h1><p>{{ entries|length }} saved</p></div>
+  <a class="button primary" href="/outfits/new">Build outfit</a>
+</header>
+{% for outfit, picks in entries %}
+  <article class="panel outfit">
+    <div class="outfit-title">
+      <div><h2>{{ outfit.name }}</h2>{% if outfit.notes %}<p>{{ outfit.notes }}</p>{% endif %}</div>
+      <a class="button" href="/outfits/{{ outfit.id }}">Edit outfit</a>
+    </div>
+    <div class="outfit-grid">
+      {% for slot, (label, category, required) in slots.items() if slot in picks %}
+        {% set item = picks[slot] %}
+        <div class="outfit-item">
+          <a href="/items/{{ item.id }}">{{ photo(item) }}</a>
+          <div class="card-meta"><span>{{ label }}</span>{% if item.availability != 'Clean' %}<span class="status {{ item.availability|lower }}">{{ item.availability }}</span>{% endif %}</div>
+          <strong>{{ item.name }}</strong>
+        </div>
+      {% endfor %}
+    </div>
+  </article>
+{% else %}
+  <div class="empty"><h2>No saved outfits</h2><p>Pick clean pieces from your closet to create an outfit.</p><a href="/outfits/new">Build your first outfit</a></div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import photo %}
+{% block title %}Adjust photo · Closet{% endblock %}
+{% block content %}
+<a class="back" href="/items/{{ item.id }}">← {{ item.name }}</a>
+<header class="heading"><h1>Adjust photo</h1></header>
+<div class="fields photo-comparison">
+  <section class="panel"><h2>Current</h2>{{ photo(item, 'display') }}</section>
+  <section class="panel"><h2>Preview</h2><div class="photobox"><img id="result" alt="Proposed photo edit" hidden><span id="preview-placeholder">Select Preview to see the edit.</span></div></section>
+</div>
+<form class="panel form-stack" id="photo-form" action="/items/{{ item.id }}/photos/{{ item.photo_id }}/apply"
+      data-preview="/items/{{ item.id }}/photos/{{ item.photo_id }}/edit" method="post">
+  <input type="hidden" name="revision" value="{{ item.revision }}">
+  <label>Clockwise rotation in degrees<input type="number" name="angle" min="-180" max="180" step="0.5" value="0" required></label>
+  <div class="fields">
+    {% for side in ['top', 'right', 'bottom', 'left'] %}
+    <label>Crop {{ side }} (%)<input type="number" name="{{ side }}" min="0" max="85" step="0.5" value="0" required></label>
+    {% endfor %}
+  </div>
+  <p id="photo-status" role="status"></p>
+  <div class="photo-actions">
+    <button type="button" id="preview-button">Preview</button>
+    <button class="primary" type="submit" id="apply-photo" disabled>Use edited photo</button>
+  </div>
+</form>
+<script src="/static/photo.js" defer></script>
+{% endblock %}

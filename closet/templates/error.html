@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Could not save · Closet{% endblock %}
+{% block content %}
+<div class="empty" role="alert">
+  <h1>Could not complete that action</h1>
+  <p>{{ message }}</p>
+  <p>Use your browser’s back button to return to the previous screen.</p>
+  <a href="/">Inventory</a>
+</div>
+{% endblock %}

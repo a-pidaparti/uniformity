@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import photo %}
+{% block title %}{{ item.name if item else 'Add item' }} · Closet{% endblock %}
+{% block content %}
+<a class="back" href="/">← Inventory</a>
+<header class="heading">
+  <h1>{{ item.name if item else 'Add item' }}</h1>
+  {% if item %}<span class="status {{ item.availability|lower }}">{{ item.availability }}</span>{% endif %}
+</header>
+<div class="detail">
+  <form class="panel form-stack" action="{{ '/items/' ~ item.id if item else '/items' }}" method="post" enctype="multipart/form-data">
+    {% if item %}<input type="hidden" name="revision" value="{{ item.revision }}">{% endif %}
+    <label>Name<input name="name" value="{{ item.name if item else '' }}" required maxlength="120"></label>
+    <label>Category<select name="category" required>
+      {% if not item %}<option value="" disabled selected>Select a category</option>{% endif %}
+      {% for key, label in categories.items() %}<option value="{{ key }}" {% if item and key == item.category %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <div class="fields">
+      {% for key, label, max_length in [('subtype','Subtype',80), ('brand','Brand',100), ('color','Color',80), ('tags','Tags',300)] %}
+        <label>{{ label }}<input name="{{ key }}" value="{{ item|attr(key) if item else '' }}" maxlength="{{ max_length }}"></label>
+      {% endfor %}
+    </div>
+    <label>Notes<textarea name="notes" maxlength="2000" rows="3">{{ item.notes if item else '' }}</textarea></label>
+    <label>{{ 'Replace photo' if item and item.photo_id else 'Photo' }}
+      <input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif">
+    </label>
+    <button class="primary" type="submit">{{ 'Save changes' if item else 'Add to closet' }}</button>
+  </form>
+  {% if item %}
+    <aside class="item-side">
+      {% if item.photo_id %}
+        <div>{{ photo(item, 'display') }}<a class="button photo-edit" href="/items/{{ item.id }}/photo">Adjust photo</a></div>
+      {% endif %}
+      {% if not item.archived_at %}
+        <form class="panel" action="/items/laundry" method="post">
+          <input type="hidden" name="ids" value="{{ item.id }}">
+          <input type="hidden" name="back" value="item">
+          <button name="state" value="{{ 'clean' if item.dirty else 'dirty' }}">Mark {{ 'clean' if item.dirty else 'dirty' }}</button>
+        </form>
+      {% endif %}
+      <form class="panel form-stack" action="/items/{{ item.id }}/membership" method="post">
+        <input type="hidden" name="revision" value="{{ item.revision }}">
+        {% if affected and not item.archived_at %}
+          <div><h2>Used in saved outfits</h2><p>{{ affected|join(', ') }}</p><p>Removing this item will make it unavailable in those outfits.</p></div>
+        {% endif %}
+        <button class="{{ 'danger' if not item.archived_at else '' }}" name="action" value="{{ 'restore' if item.archived_at else 'archive' }}">
+          {{ 'Restore to closet' if item.archived_at else 'Remove from closet' }}
+        </button>
+      </form>
+    </aside>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Closet{% endblock %}</title>
+  <link rel="stylesheet" href="/static/closet.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="wordmark" href="/">Closet<span>.</span></a>
+      <nav aria-label="Main navigation">
+        <a href="/"{% if not request.url.path.startswith('/outfits') %} aria-current="page"{% endif %}>Inventory</a>
+        <a href="/outfits"{% if request.url.path.startswith('/outfits') %} aria-current="page"{% endif %}>Outfits</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">{% block content %}{% endblock %}</main>
+</body>
+</html>
