@@ -1,0 +1,16 @@
+{% from 'macros.html' import garment_fields %}
+<article class="panel detail" data-id="{{ draft.id }}">
+  <div>
+    <div class="photobox"><img loading="lazy" src="/media/{{ draft.id }}/display" alt="{{ draft.filename }}"></div>
+    <p>{{ draft.filename }}</p>
+  </div>
+  <form class="form-stack" method="post" action="/review/{{ draft.id }}/approve">
+    {{ garment_fields(draft.suggestions, draft.quantity, true) }}
+    <p role="status"></p>
+    <div class="photo-actions">
+      <button class="primary" type="submit">Approve</button>
+      <button type="button" class="analyze">Suggest details</button>
+      <button type="submit" class="danger" formnovalidate formaction="/review/{{ draft.id }}/discard">Discard</button>
+    </div>
+  </form>
+</article>

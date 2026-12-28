@@ -91,11 +91,12 @@ function selected() {
     return;
   }
   save.disabled = true;
-  status.textContent = 'Generating catalog photo… This may take a minute.';
   showPreview(file);
 }
 
 async function showPreview(file) {
+  status.classList.add('processing');
+  status.textContent = 'Generating catalog photo… You can keep typing.';
   retry.hidden = true;
   const request = new AbortController();
   previewRequest = request;
@@ -108,6 +109,7 @@ async function showPreview(file) {
     if (request.signal.aborted) return;
     catalog.value = response.headers.get('X-Catalog-Id');
     if (!catalog.value) throw new Error('Preview unavailable. Retry the photo.');
+    status.classList.remove('processing');
     save.disabled = false;
     previewUrl = URL.createObjectURL(blob);
     preview.src = previewUrl;
@@ -117,6 +119,7 @@ async function showPreview(file) {
     if (automatic?.checked) analyze();
   } catch (error) {
     if (!request.signal.aborted) {
+      status.classList.remove('processing');
       status.textContent = error.message;
       retry.hidden = false;
     }
@@ -167,8 +170,8 @@ clear.addEventListener('click', () => {
 });
 retry.addEventListener('click', () => preview.hidden ? showPreview(input.files[0]) : analyze());
 automatic?.addEventListener('change', () => {
+  if (preview.hidden) return;
   resetAnalysis();
-  status.textContent = '';
-  if (automatic.checked && !preview.hidden) analyze();
-  if (input.files.length && preview.hidden) retry.hidden = false;
+  status.textContent = 'Photo ready.';
+  if (automatic.checked) analyze();
 });

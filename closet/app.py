@@ -1,6 +1,5 @@
 from contextlib import asynccontextmanager, contextmanager
 from io import BytesIO
-from hashlib import sha256
 import os
 from pathlib import Path
 from shutil import rmtree
@@ -22,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 
 from closet import codex, weather
 from closet.models import Draft, Item, Outfit, OutfitItem, Photo, now
-from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, prepare_upload, process_upload, stage_variants
+from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, process_upload, stage_variants
 from closet.storage import CATEGORIES, SLOTS, make_engine, new_id, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
@@ -76,7 +75,7 @@ def stage_photo(media, upload, expected):
         yield None
         return
     try:
-        prepared = prepare_upload(media, upload, expected)
+        prepared = stage_variants(media, process_upload(upload, expected))
     except PhotoError as error:
         raise HTTPException(422, str(error)) from error
     with commit_media(media, prepared) as photo:
@@ -269,38 +268,28 @@ def create_app():
     @app.post("/items/preview")
     def preview_item(photo: UploadFile):
         try:
-            data, _, image = process_upload(photo)
+            catalog = process_upload(photo)
         except PhotoError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
-        output = BytesIO()
-        image.save(output, "PNG", compress_level=1)
-        return Response(output.getvalue(), media_type="image/png",
-                        headers={"X-Catalog-Id": sha256(data).hexdigest()})
+        return Response(catalog.variants["display"], media_type="image/webp",
+                        headers={"X-Catalog-Id": catalog.key})
 
     @app.post("/items/analyze")
     def analyze_item(photo: UploadFile | None = None, catalog_id: Annotated[str, Form()] = ""):
         try:
-            return describe(process_upload(photo, catalog_id)[2])
+            return suggestions(process_upload(photo, catalog_id).details)
         except PhotoError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
 
-    def describe(image):
-        with codex.workspace() as folder:
-            image = image.copy()
-            image.thumbnail((1024, 1024))
-            image.info.clear()
-            path = folder / "item.png"
-            image.save(path, compress_level=1)
-            result = codex.describe_item(path, CATEGORIES)
-
-        suggestions = {}
+    def suggestions(result):
+        values = {}
         for field, limit in ITEM_LIMITS.items():
-            value = (result[field] or "").strip()
-            if value and len(value) <= limit:
-                suggestions[field] = value
-        if result["category"] in CATEGORIES:
-            suggestions["category"] = result["category"]
-        return suggestions
+            value = result.get(field)
+            if isinstance(value, str) and 0 < len(value.strip()) <= limit:
+                values[field] = value.strip()
+        if isinstance(result.get("category"), str) and result["category"] in CATEGORIES:
+            values["category"] = result["category"]
+        return values
 
     @app.get("/review")
     def review(request: Request):
@@ -308,41 +297,62 @@ def create_app():
             drafts = db.scalars(select(Draft).order_by(Draft.created_at, Draft.id)).all()
         return templates.TemplateResponse(request, "review.html", dict(drafts=drafts))
 
+    def draft_response(draft):
+        return {"id": draft.id, "card": templates.get_template("draft.html").render(draft=draft)}
+
     @app.post("/review")
-    def upload_draft(photo: UploadFile, key: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")]):
-        # A generation job can take minutes. Never hold the SQLite write lock during it.
+    def upload_draft(key: Annotated[str, Form(pattern=r"^[a-f0-9]{32}$")],
+                     photo: UploadFile | None = None, automatic: Annotated[bool, Form()] = False):
+        # A retry can check its receipt before sending the file again.
         with Session(engine) as db:
-            if db.get(Draft, key) or db.get(Item, key):
+            if draft := db.get(Draft, key):
+                return draft_response(draft)
+            if db.get(Item, key):
                 return {"id": key}
+        if not photo:
+            return {"missing": True}
         try:
-            staged, directory = prepare_upload(media, photo)
+            catalog = process_upload(photo)
+            staged, directory = stage_variants(media, catalog)
         except PhotoError as error:
             return JSONResponse({"detail": str(error)}, status_code=422)
         staged.id = key
+        details = suggestions(catalog.details)
+        draft = Draft(id=key, filename=(photo.filename or "Photo")[:255],
+                      original_type=staged.original_type, width=staged.width, height=staged.height,
+                      suggestions=details if automatic else {"pending": details})
         try:
             with commit_media(media, (staged, directory)), write_transaction(engine) as db:
-                db.add(Draft(id=key, filename=(photo.filename or "Photo")[:255],
-                             original_type=staged.original_type, width=staged.width, height=staged.height))
-        except FileExistsError:
+                db.add(draft)
+        except OSError:
+            # A concurrent retry may have already committed this key.
             with Session(engine) as db:
-                if not (db.get(Draft, key) or db.get(Item, key)):
-                    raise
-        return {"id": key}
+                if existing := db.get(Draft, key):
+                    return draft_response(existing)
+                if db.get(Item, key):
+                    return {"id": key}
+                raise
+        return draft_response(draft)
 
     @app.post("/review/{draft_id}/analyze")
     def analyze_draft(draft_id: str):
         with Session(engine) as db:
             draft = load_row(db, Draft, draft_id)
-            if draft.suggestions:
+            details = draft.suggestions.get("pending")
+            if draft.suggestions and details is None:
                 return draft.suggestions
-            with Image.open(media / draft.id / "display.webp") as image:
-                image.load()
-        suggestions = describe(image)
+        if details is None:
+            # Legacy drafts have no identification saved.
+            with codex.workspace() as folder:
+                path = folder / "item.png"
+                with Image.open(media / draft_id / "display.webp") as image:
+                    image.thumbnail((1024, 1024))
+                    image.save(path, compress_level=1)
+                details = suggestions(codex.describe_item(path))
         with write_transaction(engine) as db:
             draft = load_row(db, Draft, draft_id)
-            if not draft.suggestions:
-                draft.suggestions = suggestions
-            return draft.suggestions
+            draft.suggestions = details
+            return details
 
     @app.post("/review/{draft_id}/quantity")
     def update_quantity(draft_id: str, quantity: Annotated[int, Form(ge=1, le=MAX_QUANTITY)]):

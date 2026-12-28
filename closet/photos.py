@@ -1,15 +1,17 @@
+from collections import OrderedDict
+from dataclasses import dataclass
+from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
+from threading import Lock
 
-import cv2
 import rawpy
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pillow_heif import register_heif_opener
 
-from closet import codex
-from closet.cleanup import cached, clean, Retake
+from closet import cleanup, codex
 from closet.models import Photo
 from closet.storage import new_id
 
@@ -26,19 +28,38 @@ class PhotoError(ValueError):
     pass
 
 
-def render_variants(image, staged, *, catalog=False):
+@dataclass
+class Catalog:
+    key: str
+    mime: str
+    variants: dict[str, bytes]
+    details: dict
+
+
+# ponytail: only the two finished WebPs and identification survive a request.
+_recent = OrderedDict()
+_lock = Lock()
+
+
+def render_variants(image, *, catalog=False):
+    variants = {}
     for name, size in (("display", 1600), ("thumb", 480)):
         variant = image if catalog and name == "display" else image.copy()
         if variant is not image:
             variant.thumbnail((size, size), Image.Resampling.LANCZOS)
             variant.info.clear()
-        path = staged / (name + ".webp")
-        variant.save(path, lossless=name == "display", exact=True, quality=88, method=0 if catalog else 4)
+        output = BytesIO()
+        # In lossless mode quality controls encoder effort, not pixel fidelity.
+        lossless = name == "display"
+        variant.save(output, "WEBP", lossless=lossless, exact=True,
+                     quality=5 if catalog and lossless else 88, method=0 if catalog else 4)
         if catalog:
-            with Image.open(path, formats=["WEBP"]) as saved:
+            with Image.open(output, formats=["WEBP"]) as saved:
                 saved.load()
                 if saved.size != (size, size):
                     raise ValueError("Incomplete catalog image")
+        variants[name] = output.getvalue()
+    return variants
 
 
 def decode_dng(data):
@@ -46,17 +67,16 @@ def decode_dng(data):
         with rawpy.imread(BytesIO(data)) as raw:
             if raw.sizes.width * raw.sizes.height > MAX_PIXELS:
                 raise PhotoError("Use a photo under 60 megapixels.")
-            return Image.fromarray(raw.postprocess(use_camera_wb=True))
+            image = Image.fromarray(raw.postprocess(use_camera_wb=True))
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            return image
     except rawpy.LibRawError as error:
         raise PhotoError("This ProRAW photo could not be decoded.") from error
 
 
-def decode_upload(upload):
-    data = upload.file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD:
-        raise PhotoError("Use a photo up to 100 MiB.")
-    if (upload.filename or "").lower().endswith(".dng") and data.startswith((b"II*\0", b"MM\0*")):
-        return data, "image/x-adobe-dng", decode_dng(data)
+def decode_upload(data, filename):
+    if filename.lower().endswith(".dng") and data.startswith((b"II*\0", b"MM\0*")):
+        return "image/x-adobe-dng", decode_dng(data)
     try:
         with Image.open(BytesIO(data)) as image:
             mime = ALLOWED.get(image.format)
@@ -72,45 +92,76 @@ def decode_upload(upload):
                 orientation = image.info.get("original_orientation")
                 if orientation and not any(t[0] in {"irot", "imir"} for t in transforms):
                     image.getexif()[274] = orientation
-            normalized = ImageOps.exif_transpose(image)
-            normalized = normalized.convert("RGBA" if "A" in normalized.getbands() or "transparency" in normalized.info else "RGB")
+            if image.format in {"JPEG", "MPO"}:
+                image.draft(None, (1600, 1600))
+            ImageOps.exif_transpose(image, in_place=True)
+            image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
+            normalized = image.convert("RGBA" if "A" in image.getbands() or "transparency" in image.info else "RGB")
     except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError) as error:
         if isinstance(error, PhotoError):
             raise
         raise PhotoError("This photo could not be decoded.") from error
-    return data, mime, normalized
+    return mime, normalized
 
 
 def process_upload(upload, expected=""):
     try:
-        if not upload or not upload.filename:
-            if not expected:
-                raise PhotoError("Select a photo first.")
-            return None, *cached(expected)
-        data, mime, image = decode_upload(upload)
-        return data, mime, clean(data, image, mime, expected)
+        key = expected
+        if upload and upload.filename:
+            data = upload.file.read(MAX_UPLOAD + 1)
+            if len(data) > MAX_UPLOAD:
+                raise PhotoError("Use a photo up to 100 MiB.")
+            key = sha256(data).hexdigest()
+            if expected and expected != key:
+                raise PhotoError("The selected photo changed. Select it again to refresh the preview.")
+        elif not expected:
+            raise PhotoError("Select a photo first.")
+
+        if result := _recent.get(key):
+            return result
+        if expected:
+            raise PhotoError("Preview expired. Select the photo again to regenerate it.")
+
+        # A duplicate may have finished while this request waited on generation.
+        with _lock:
+            if key in _recent:
+                return _recent[key]
+            mime, image = decode_upload(data, upload.filename)
+            with codex.workspace() as folder:
+                path = folder / "source.png"
+                image.info.clear()
+                image.save(path, compress_level=1)
+                image.close()
+                del data
+                details = codex.generate_catalog(path)
+                with Image.open(folder / "catalog.png", formats=["PNG"]) as generated:
+                    framed = cleanup.frame(generated)
+            result = Catalog(key, mime, render_variants(framed, catalog=True), details)
+            _recent[key] = result
+            if len(_recent) > 8:
+                _recent.popitem(last=False)
+            return result
     except PhotoError:
         raise
-    except Retake as error:
+    except codex.Retake as error:
         raise PhotoError(str(error)) from error
     except codex.SuggestionError as error:
         raise PhotoError("Could not generate the catalog photo. Check Codex and retry.") from error
-    except (RuntimeError, OSError, ValueError, cv2.error) as error:
+    except (RuntimeError, OSError, ValueError) as error:
         raise PhotoError("Could not frame the garment. Try a clearer photo with the whole piece visible.") from error
 
 
-def prepare_upload(media: Path, upload, expected=""):
-    _, mime, image = process_upload(upload, expected)
-    return stage_variants(media, image, original_type=mime)
-
-
-def stage_variants(media, image, *, original_type=None, source_id=None):
-    prefix = ".upload-" if original_type else ".edit-"
-    staged = Path(mkdtemp(dir=media, prefix=prefix))
+def stage_variants(media, image, *, source_id=None):
+    if isinstance(image, Catalog):
+        variants, mime, size = image.variants, image.mime, (1600, 1600)
+    else:
+        variants, mime, size = render_variants(image), None, image.size
+    staged = Path(mkdtemp(dir=media, prefix=".upload-" if mime else ".edit-"))
     try:
-        render_variants(image, staged, catalog=bool(original_type))
-        photo = Photo(id=new_id(), source_id=source_id, original_type=original_type,
-                      width=image.width, height=image.height)
+        for name, data in variants.items():
+            (staged / (name + ".webp")).write_bytes(data)
+        photo = Photo(id=new_id(), source_id=source_id, original_type=mime,
+                      width=size[0], height=size[1])
         return photo, staged
     except BaseException:
         rmtree(staged)

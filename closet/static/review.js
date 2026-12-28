@@ -2,8 +2,13 @@ const picker = document.querySelector('#batch');
 const uploads = document.querySelector('#uploads');
 const drafts = document.querySelector('#drafts');
 const auto = document.querySelector('#auto');
-// ponytail: a promise chain serializes requests to the single desktop worker.
-let analysisQueue = Promise.resolve();
+const reviewLink = document.querySelector('nav a[href="/review"]');
+
+function updateCount() {
+  const count = drafts.querySelectorAll('article').length;
+  reviewLink.textContent = count ? 'Review (' + count + ')' : 'Review';
+  document.querySelector('#empty-review').hidden = count > 0;
+}
 
 async function post(url, body) {
   const response = await fetch(url, { method: 'POST', body });
@@ -35,7 +40,7 @@ async function analyze(card, edited) {
   }
 }
 
-function setup(card, automatic) {
+function setup(card) {
   const edited = new Set();
   const form = card.querySelector('form');
   const quantity = card.querySelector('[name="quantity"]');
@@ -53,77 +58,78 @@ function setup(card, automatic) {
     edited.add(event.target);
     event.target.classList.remove('suggested');
   });
-  function enqueue() {
+  button.addEventListener('click', () => {
     button.disabled = true;
-    form.querySelector('[role="status"]').textContent = 'Waiting for analysis…';
-    analysisQueue = analysisQueue.then(() => analyze(card, edited));
-  }
-  button.addEventListener('click', enqueue);
-  if (automatic) enqueue();
+    analyze(card, edited);
+  });
+
+  // Keep other drafts and in-flight uploads on the page during approval.
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const url = event.submitter?.getAttribute('formaction') || form.action;
+    const actions = form.querySelectorAll('button[type="submit"]');
+    for (const action of actions) action.disabled = true;
+    try {
+      const response = await fetch(url, { method: 'POST', body: new FormData(form), redirect: 'manual' });
+      if (response.type !== 'opaqueredirect' && !response.ok) throw new Error();
+      card.remove();
+      updateCount();
+    } catch {
+      form.querySelector('[role="status"]').textContent = 'Could not save. Check the fields and retry.';
+      for (const action of actions) action.disabled = false;
+    }
+  });
 }
 
-for (const card of drafts.querySelectorAll('article')) setup(card, false);
-
-async function refresh(ids, automatic) {
-  const response = await fetch('/review');
-  if (!response.ok) throw new Error('Reload Review to see uploaded photos.');
-  const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-  document.querySelector('nav a[href="/review"]').textContent =
-    page.querySelector('nav a[href="/review"]').textContent;
-  for (const card of page.querySelectorAll('#drafts article')) {
-    if (drafts.querySelector('[data-id="' + card.dataset.id + '"]')) continue;
-    document.querySelector('#empty-review')?.remove();
-    drafts.append(card);
-    setup(card, automatic && ids.has(card.dataset.id));
-  }
-}
+for (const card of drafts.querySelectorAll('article')) setup(card);
 
 function uploadJob(file) {
   const key = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
+  const automatic = auto.checked;
   const row = document.createElement('p');
   uploads.append(row);
   row.textContent = file.name + ' · Waiting';
-  async function upload() {
+  async function upload(retrying = false) {
     row.textContent = file.name + ' · Generating catalog photo…';
-    const body = new FormData();
-    body.append('key', key);
-    body.append('photo', file);
     try {
-      const result = await post('/review', body);
-      row.textContent = file.name + ' · Ready for review';
-      return result.id;
+      let result;
+      if (retrying) result = await post('/review', new URLSearchParams({key}));
+      if (!result || result.missing) {
+        const body = new FormData();
+        body.append('key', key);
+        body.append('automatic', automatic);
+        body.append('photo', file);
+        result = await post('/review', body);
+      }
+      if (result.card && !drafts.querySelector('[data-id="' + key + '"]')) {
+        drafts.insertAdjacentHTML('beforeend', result.card);
+        setup(drafts.lastElementChild);
+        updateCount();
+      }
+      row.remove();
     } catch (error) {
       row.textContent = file.name + ' · ' + error.message + ' ';
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.textContent = 'Retry';
-      retry.addEventListener('click', () => send([upload]));
+      retry.addEventListener('click', () => {
+        retry.disabled = true;
+        send(() => upload(true));
+      });
       row.append(retry);
     }
   }
   return upload;
 }
 
-async function send(jobs) {
-  const automatic = auto.checked;
-  const ids = new Set();
-  picker.disabled = true;
-  try {
-    for (const upload of jobs) {
-      const id = await upload();
-      if (id) ids.add(id);
-    }
-    if (ids.size) await refresh(ids, automatic);
-  } catch {
-    uploads.append('Reload Review to see uploaded photos.');
-  } finally {
-    picker.disabled = false;
-  }
+// ponytail: serialize generation for the one signed-in desktop worker.
+let queue = Promise.resolve();
+function send(upload) {
+  queue = queue.then(upload);
 }
 
 picker.addEventListener('change', () => {
-  const jobs = Array.from(picker.files, uploadJob);
+  for (const file of picker.files) send(uploadJob(file));
   picker.value = '';
-  send(jobs);
 });

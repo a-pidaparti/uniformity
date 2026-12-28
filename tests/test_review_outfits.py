@@ -11,7 +11,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from PIL import Image, ImageChops
 
-from closet import weather
+from closet import codex, weather
 from closet.app import create_app
 
 
@@ -28,7 +28,7 @@ class ReviewAndOutfits(unittest.TestCase):
         garment.paste("navy", (8, 8, 56, 56))
         garment.save(buffer, "PNG")
         self.photo = buffer.getvalue()
-        self.enterContext(patch("closet.cleanup._recent", OrderedDict()))
+        self.enterContext(patch("closet.photos._recent", OrderedDict()))
         self.generator = self.enterContext(patch("closet.codex.generate_catalog", side_effect=self.generate))
 
     @staticmethod
@@ -37,6 +37,7 @@ class ReviewAndOutfits(unittest.TestCase):
         image.paste("black", (80, 60, 432, 452))
         image.paste("orange", (180, 160, 332, 220))
         image.save(path.with_name("catalog.png"))
+        return dict(name="Navy shirt", category="shirt", size=" XL ", color=" ", tags="x" * 301)
 
     def upload(self, key, data=None):
         return self.client.post("/review", data={"key": key},
@@ -59,7 +60,7 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertNotIn(keys[0], self.client.get("/outfits/new").text)
         self.assertEqual(self.client.post("/outfits", data={"name": "Test", "shirt": keys[0]}).status_code, 409)
         with patch("closet.codex.run_codex", side_effect=RuntimeError):
-            self.assertEqual(self.client.post(path + "/analyze").status_code, 503)
+            self.assertEqual(self.client.post(path + "/analyze").json()["size"], "XL")
         for _ in range(2):
             self.client.post(path + "/approve", data={"name": "Shirt", "category": "shirt"})
         inventory = self.client.get("/").text
@@ -101,7 +102,9 @@ class ReviewAndOutfits(unittest.TestCase):
         response = self.client.post("/items/preview", files={"photo": ("shirt.png", self.photo)})
         preview = Image.open(BytesIO(response.content))
         catalog_id = response.headers["X-Catalog-Id"]
-        result = self.client.post("/items", data={"name": "Shirt", "category": "shirt", "catalog_id": catalog_id})
+        details = self.client.post("/items/analyze", data={"catalog_id": catalog_id}).json()
+        self.assertEqual(details, {"name": "Navy shirt", "category": "shirt", "size": "XL"})
+        result = self.client.post("/items", data={**details, "catalog_id": catalog_id})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(preview.getpixel((0, 0)), (242, 242, 242))
         self.assertGreater(preview.getpixel((800, 600))[0], 200)
@@ -113,8 +116,7 @@ class ReviewAndOutfits(unittest.TestCase):
         self.assertFalse((self.root / "media" / key / "original").exists())
         self.generator.assert_called_once()
 
-        self.generator.side_effect = None
-        self.generator.return_value = "Take a clearer photo of the print."
+        self.generator.side_effect = codex.Retake("Take a clearer photo of the print.")
         rejected = self.upload(uuid4().hex, self.photo + b"other")
         self.assertEqual(rejected.status_code, 422)
         self.assertIn("print", rejected.json()["detail"])

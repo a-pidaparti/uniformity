@@ -6,8 +6,9 @@ Inventory entries support searchable sizes and a quantity for identical garments
 New photos, including pasted images and replacements, go to the signed-in Codex
 CLI to identify the garment and generate a square catalog image on neutral gray.
 Check the preview against the original before saving. Only the generated image
-and thumbnail are stored in the wardrobe. Optional suggestions use the generated
-image to prefill fields. Uncheck suggestions for manual entry.
+and thumbnail are stored in the wardrobe. The same Codex job returns item details
+from the original photo. Uncheck suggestions for manual entry. Bulk photos appear
+for review as they finish. You can approve one while the next is processing.
 Outfit suggestions, item details and photo adjustments use the desktop Codex CLI with
 GPT-6 Luna at low reasoning effort. The outfit action sends clean item details,
 the outfit name and notes. The photo action sends a resized copy of the selected
