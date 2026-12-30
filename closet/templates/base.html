@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Closet{% endblock %}</title>
-  <link rel="stylesheet" href="/static/closet.css?v=10">
+  <link rel="stylesheet" href="/static/closet.css?v=11">
 </head>
 <body>
   <header class="topbar">
@@ -14,6 +14,12 @@
         <a href="/"{% if not request.url.path.startswith(('/outfits', '/review')) %} aria-current="page"{% endif %}>Inventory</a>
         <a href="/review"{% if request.url.path.startswith('/review') %} aria-current="page"{% endif %}>Review{% if request.state.pending %} ({{ request.state.pending }}){% endif %}</a>
         <a href="/outfits"{% if request.url.path.startswith('/outfits') %} aria-current="page"{% endif %}>Outfits</a>
+        {% if request.state.chatgpt %}
+          <form class="signout" action="/signout" method="post">
+            <span>ChatGPT connected</span>
+            <button>Sign out</button>
+          </form>
+        {% endif %}
       </nav>
     </div>
   </header>

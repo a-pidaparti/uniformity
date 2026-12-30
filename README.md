@@ -103,6 +103,41 @@ OpenAPI file with the server URL set to your HTTPS gateway. Forward only
 Choose API key authentication with Bearer and enter the wardrobe token in
 the authentication settings.
 
+## Optional ChatGPT sign-in
+
+The default deployment keeps Tailnet access unchanged. When enabled, the main
+wardrobe also requires **Continue with ChatGPT**. This is a single-owner login.
+The test service remains separate. The browser session cannot call the inventory
+API without its separate bearer token. Signing in never changes the desktop
+worker's account, grants model permissions or starts an image job.
+
+1. Obtain an [approved web client](https://developers.openai.com/siwc/website)
+   and register the exact HTTPS callback, for example
+   `https://closet.example.org/auth/openai/callback`. Keep the Tailnet owner
+   check and trusted proxy in place. The proxy must preserve the public Host,
+   supply the verified Tailnet identity and exclude callback query strings
+   from logs. Run Uvicorn with `--no-access-log`, as in the Docker image.
+2. In private server configuration set `CLOSET_PUBLIC_ORIGIN` to the matching
+   HTTPS origin without a path and `CLOSET_CHATGPT_CLIENT_ID` to the registered
+   client ID. For a confidential client using `client_secret_basic`, supply
+   `CLOSET_CHATGPT_CLIENT_SECRET` through a private environment override. Leave
+   it unset for a public client. Keep credentials out of synced folders.
+3. Start with `CLOSET_CHATGPT_OWNER` unset. Restart the service and sign in
+   personally from the approved Tailnet account. The setup page displays the
+   verified client ID and subject joined by a colon. **The wardrobe stays locked.**
+   Only the server administrator can approve the link by setting
+   `CLOSET_CHATGPT_OWNER` to this exact value and restarting. Never use an email
+   or a value supplied by someone else. Keep this identifier private.
+4. Sign in again. Check for **ChatGPT connected**, then sign out and verify that
+   opening a protected page returns to sign-in. A different account must be denied.
+
+The app requests identity scopes only. It discards provider tokens after checking
+the ID token. The one-time browser transaction lasts five minutes. The local
+session lasts eight hours or until sign-out or restart. Run one Uvicorn worker.
+Sign-out ends the wardrobe session only. To revoke access immediately, clear
+the owner binding and restart with the client ID still set. To return to
+Tailnet-only access, remove all three `CLOSET_CHATGPT_*` settings and restart.
+
 ## Homebase containers
 
 Docker Compose on Ubuntu-22.04 under WSL runs both wardrobes. The Windows

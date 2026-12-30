@@ -1,6 +1,7 @@
 """Private, single-wardrobe stdio bridge for a host running Uniformity."""
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Annotated, Any
 
 from dotenv import dotenv_values
@@ -21,6 +22,8 @@ def create_server():
     if not token:
         raise RuntimeError("Set CLOSET_QUERY_TOKEN for the main wardrobe before starting the bridge.")
     host = os.getenv("CLOSET_HOST", config.get("CLOSET_HOST")) or "127.0.0.1"
+    origin = os.getenv("CLOSET_PUBLIC_ORIGIN", config.get("CLOSET_PUBLIC_ORIGIN")) or ""
+    authority = urlsplit(origin).netloc or f"{host}:{port}"
     server = FastMCP("Uniformity", log_level="WARNING")
 
     @server.tool(name="searchCloset", annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
@@ -40,7 +43,7 @@ def create_server():
         # The tool cannot select a URL, supply credentials, or follow redirects.
         response = httpx.get(
             f"http://127.0.0.1:{port}/api/closet",
-            headers={"Host": f"{host}:{port}", "Authorization": f"Bearer {token}"},
+            headers={"Host": authority, "Authorization": f"Bearer {token}"},
             params=dict(q=q, name=name, category=category, color=color, offset=offset, limit=limit),
             trust_env=False, follow_redirects=False, timeout=10,
         )

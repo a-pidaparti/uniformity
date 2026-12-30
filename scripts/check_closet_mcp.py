@@ -56,7 +56,8 @@ async def main():
         origin = f"http://{host}:{port}"
         bridge = dict(CLOSET_HOST=host, CLOSET_QUERY_PORT=str(port), CLOSET_QUERY_TOKEN=token_urlsafe())
         with patch.dict(os.environ, **bridge, CLOSET_PUBLIC_ORIGIN=origin, CLOSET_TAILSCALE_USER="",
-                        CLOSET_DATA_DIR=root):
+                        CLOSET_CHATGPT_CLIENT_ID="", CLOSET_CHATGPT_CLIENT_SECRET="",
+                        CLOSET_CHATGPT_OWNER="", CLOSET_DATA_DIR=root):
             app = create_app()
         server = uvicorn.Server(uvicorn.Config(app, log_level="error", access_log=False))
         task = asyncio.create_task(server.serve(sockets=[sock]))
