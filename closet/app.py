@@ -130,6 +130,7 @@ def create_app():
     origin = os.environ.get("CLOSET_PUBLIC_ORIGIN", "http://127.0.0.1:8080").rstrip("/")
     parsed = urlsplit(origin)
     owner = os.environ.get("CLOSET_TAILSCALE_USER", "")
+    query_token = os.environ.get("CLOSET_QUERY_TOKEN", "").strip()
     if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.path or parsed.query or parsed.fragment:
         raise RuntimeError("CLOSET_PUBLIC_ORIGIN must contain a scheme and host, plus the port if needed.")
     if not owner and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -165,11 +166,16 @@ def create_app():
         elif host != parsed.netloc:
             return JSONResponse({"detail": "Invalid host."}, 400)
         if request.url.path == "/api/closet" and request.method == "GET":
-            token = os.environ.get("CLOSET_QUERY_TOKEN", "")
             auth = request.headers.getlist("authorization")
-            if not token or len(auth) != 1 or not compare_digest(auth[0].encode(), f"Bearer {token}".encode()):
-                return JSONResponse({"detail": "Access denied."}, 401)
-            return await call_next(request)
+            identities = request.headers.getlist("tailscale-user-login")
+            if (not query_token or len(auth) != 1
+                    or not compare_digest(auth[0].encode(), f"Bearer {query_token}".encode())):
+                return JSONResponse({"detail": "Access denied."}, 401, headers={"WWW-Authenticate": "Bearer"})
+            if identities and identities != [owner]:
+                return JSONResponse({"detail": "Access denied."}, 403)
+            response = await call_next(request)
+            response.headers["Cache-Control"] = "private, no-store"
+            return response
         if owner and request.headers.getlist("tailscale-user-login") != [owner]:
             return JSONResponse({"detail": "Access denied."}, 403)
         if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -224,9 +230,12 @@ def create_app():
         )
 
     @app.get("/api/closet")
-    def inventory(name: str = "", category: str = "", color: str = "",
-                  offset: int = Query(0, ge=0), limit: int = Query(30, ge=1, le=100)):
+    def inventory(name: str = "", category: str = "", color: str = "", q: str = "",
+                  offset: int = Query(0, ge=0, le=MAX_QUANTITY), limit: int = Query(30, ge=1, le=100)):
         query = select(Item).where(Item.archived_at.is_(None)).order_by(Item.created_at.desc(), Item.id)
+        if q.strip():
+            query = query.where(or_(*(field.icontains(q.strip(), autoescape=True)
+                                      for field in (Item.name, Item.subtype, Item.tags))))
         for field, value in ((Item.name, name), (Item.category, category), (Item.color, color)):
             if value.strip():
                 query = query.where(field.icontains(value.strip(), autoescape=True))
@@ -422,6 +431,7 @@ def create_app():
                 raise HTTPException(409, "Restore the archived item before changing laundry status.")
             if item.clean_count:
                 item.dirty_count += 1
+                item.last_dirty_at = now()
                 item.revision += 1
         if back == "item":
             return redirect(f"/items/{ids[0]}")
@@ -440,10 +450,11 @@ def create_app():
                 select(OutfitItem.item_id).where(OutfitItem.item_id == item_id).limit(1)
             ):
                 raise HTTPException(409, "This item belongs to a previous outfit. Its category is fixed.")
+            # Added copies are clean. Remove clean copies first when downsizing.
+            if "quantity" in values:
+                item.dirty_count = min(item.dirty_count, values["quantity"])
             for field, value in values.items():
                 setattr(item, field, value)
-            # New copies are clean. When shrinking, keep as many dirty copies as fit.
-            item.dirty_count = min(item.dirty_count, item.quantity)
             if staged:
                 attach_photo(db, item, staged)
             item.revision += 1

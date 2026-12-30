@@ -37,6 +37,7 @@ class Item(Base):
     gym: Mapped[bool] = mapped_column(default=False)
     other: Mapped[bool] = mapped_column(default=False)
     dirty_count: Mapped[int] = mapped_column(default=0)
+    last_dirty_at: Mapped[str | None]
     archived_at: Mapped[str | None]
     photo_id: Mapped[str | None] = mapped_column(String(32))
     revision: Mapped[int] = mapped_column(default=1)

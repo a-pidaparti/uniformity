@@ -19,7 +19,7 @@ class ReviewAndOutfits(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.origin = "http://127.0.0.1:8080"
-        with patch.dict(os.environ, {"CLOSET_DATA_DIR": str(self.root),
+        with patch.dict(os.environ, {"CLOSET_DATA_DIR": str(self.root), "CLOSET_QUERY_TOKEN": "first",
                                      "CLOSET_PUBLIC_ORIGIN": self.origin, "CLOSET_TAILSCALE_USER": ""}):
             app = create_app()
         self.client = self.enterContext(TestClient(app, base_url=self.origin, headers={"Origin": self.origin}))
@@ -96,13 +96,12 @@ class ReviewAndOutfits(unittest.TestCase):
         self.client.post("/items/laundry", data={"ids": ids["shirt"], "state": "dirty"})
         self.assertNotIn(ids["shirt"], self.client.get("/outfits/new").text)
 
-    @patch.dict(os.environ, CLOSET_QUERY_TOKEN="test")
     def test_laundry_per_copy(self):
         fields = {"name": "Tee", "category": "shirt", "quantity": 3}
         self.client.post("/items", data=fields)
 
         def inventory():
-            return self.client.get("/api/closet", headers={"Authorization": "Bearer test"}).json()["items"][0]
+            return self.client.get("/api/closet", headers={"Authorization": "Bearer first"}).json()["items"][0]
 
         key = inventory()["id"]
         path = "/items/" + key
@@ -193,24 +192,22 @@ class ReviewAndOutfits(unittest.TestCase):
             self.assertNotIn(value, inventory)
         url = "/api/closet"
         headers = {"Authorization": "Bearer first"}
-        self.assertEqual(self.client.get(url, headers=headers).status_code, 401)
-        with patch.dict(os.environ, CLOSET_QUERY_TOKEN="first"):
-            self.assertEqual(self.client.get(url).status_code, 401)
-            self.assertEqual(self.client.get(url, headers={"Authorization": "Bearer second"}).status_code, 401)
-            item = self.client.get(url, headers=headers).json()["items"][0]
-            self.assertEqual(item["color"], "Black")
-            self.assertEqual(item["contexts"], ["work", "lounge"])
-            path = "/items/" + item["id"]
-            endpoint = path + "/context"
-            self.assertNotIn('class="contexts"', self.client.get("/").text)
-            self.assertEqual(self.client.get("/items/new").text.count('type="checkbox" name="contexts"'), 5)
-            self.client.post(endpoint, data={"context": "bar", "selected": "true"})
-            self.client.post(endpoint, data={"context": "work", "selected": "false"})
-            self.assertIn('value="bar" checked', self.client.get(path).text)
-            results = self.client.get(url, headers=headers, params={"color": "black", "name": "jacket"}).json()
-            self.assertEqual(results["items"][0]["contexts"], ["bar", "lounge"])
-            self.assertEqual(self.client.get(url, headers=headers, params={"color": "red"}).json()["items"], [])
-            self.assertEqual(self.client.post(endpoint, data={"context": "dirty"}).status_code, 422)
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.assertEqual(self.client.get(url, headers={"Authorization": "Bearer second"}).status_code, 401)
+        item = self.client.get(url, headers=headers).json()["items"][0]
+        self.assertEqual(item["color"], "Black")
+        self.assertEqual(item["contexts"], ["work", "lounge"])
+        path = "/items/" + item["id"]
+        endpoint = path + "/context"
+        self.assertNotIn('class="contexts"', self.client.get("/").text)
+        self.assertEqual(self.client.get("/items/new").text.count('type="checkbox" name="contexts"'), 5)
+        self.client.post(endpoint, data={"context": "bar", "selected": "true"})
+        self.client.post(endpoint, data={"context": "work", "selected": "false"})
+        self.assertIn('value="bar" checked', self.client.get(path).text)
+        results = self.client.get(url, headers=headers, params={"color": "black", "name": "jacket"}).json()
+        self.assertEqual(results["items"][0]["contexts"], ["bar", "lounge"])
+        self.assertEqual(self.client.get(url, headers=headers, params={"color": "red"}).json()["items"], [])
+        self.assertEqual(self.client.post(endpoint, data={"context": "dirty"}).status_code, 422)
 
     def test_catalog_preview_and_approval(self):
         response = self.client.post("/items/preview", files={"photo": ("shirt.png", self.photo)})
