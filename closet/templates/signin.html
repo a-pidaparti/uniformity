@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Closet</title>
+  <link rel="stylesheet" href="/static/closet.css?v=11">
+</head>
+<body class="signin">
+  <main class="panel">
+    <div class="wordmark">Closet<span>.</span></div>
+    {% if binding %}
+      <h1>Link your account</h1>
+      <p>Sign-in succeeded. This wardrobe stays locked until its owner adds the following account ID to the server settings.</p>
+      <code>{{ binding }}</code>
+      <a class="button" href="/auth/openai">Try again</a>
+    {% else %}
+      <h1>Open your wardrobe</h1>
+      <p>Use the ChatGPT account linked to this closet.</p>
+      {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+      <a class="button" href="/auth/openai">Continue with ChatGPT</a>
+      <small>Sign-in verifies your identity. Photo processing still uses the wardrobe’s existing worker.</small>
+    {% endif %}
+  </main>
+</body>
+</html>

@@ -15,7 +15,7 @@ from closet.storage import CATEGORIES, SLOTS
 def subscription_env():
     return {
         key: value for key, value in os.environ.items()
-        if key not in {"OPENAI_API_KEY", "CODEX_API_KEY"}
+        if not key.startswith("CLOSET_CHATGPT_") and key not in {"OPENAI_API_KEY", "CODEX_API_KEY"}
     }
 
 

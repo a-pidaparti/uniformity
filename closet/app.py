@@ -23,6 +23,7 @@ from starlette.concurrency import run_in_threadpool
 from closet import codex, weather
 from closet.models import Draft, Item, Outfit, OutfitItem, Photo, now
 from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, process_upload, stage_variants
+from closet.signin import CALLBACK, configured_login
 from closet.storage import CATEGORIES, CONTEXTS, SLOTS, make_engine, new_id, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
@@ -150,6 +151,10 @@ def create_app():
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=str(PACKAGE / "static")), name="static")
 
+    login = configured_login(origin)
+    if login:
+        login.routes(app, templates)
+
     def pending_count():
         with Session(engine) as db:
             return db.scalar(select(func.count()).select_from(Draft))
@@ -187,11 +192,20 @@ def create_app():
                 return JSONResponse({"detail": "Invalid request length."}, 400)
             if length > MAX_UPLOAD + 1024 * 1024:
                 return JSONResponse({"detail": "Use a photo up to 100 MiB."}, 413)
-        if request.method == "GET" and not request.url.path.startswith(("/static/", "/media/", "/health")):
+        auth_page = login and request.url.path in {"/signin", "/auth/openai", CALLBACK}
+        if login and not auth_page and not request.url.path.startswith("/static/"):
+            if not login.authenticated(request):
+                if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                    return RedirectResponse("/signin", 303, headers={"Cache-Control": "no-store"})
+                return JSONResponse({"detail": "Sign in to open this wardrobe."}, 401,
+                                    headers={"Cache-Control": "no-store"})
+            request.state.chatgpt = True
+        if (not auth_page and request.method == "GET"
+                and not request.url.path.startswith(("/static/", "/media/", "/health"))):
             request.state.pending = await run_in_threadpool(pending_count)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Referrer-Policy"] = "no-referrer" if auth_page else "same-origin"
         response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
         response.headers["Cache-Control"] = "private, no-store"
         return response
