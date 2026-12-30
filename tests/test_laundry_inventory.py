@@ -60,11 +60,25 @@ class WardrobeTests(unittest.TestCase):
             command.downgrade(config, "0006")
             self.assertEqual(conn.exec_driver_sql("SELECT dirty FROM item ORDER BY id").all(), [(0,), (1,)])
 
+    def test_deployed_layers_upgrade(self):
+        config = Config("alembic.ini")
+        with self.engine.begin() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0008")
+            conn.exec_driver_sql("ALTER TABLE item DROP COLUMN last_dirty_at")
+            conn.exec_driver_sql("""
+                INSERT INTO item (id, name, category, subtype, brand, color, tags, notes,
+                                  created_at, revision, quantity, dirty_count)
+                VALUES ('a', 'Shell', 'overlayer', '', '', '', '', '', '2026-01-01', 5, 3, 1)
+            """)
+            command.upgrade(config, "head")
+        self.assertEqual(self.audit(), (2, 1, None, 5))
+
     def test_laundry_bounds_edits_and_audit(self):
         client = self.client()
         data = dict(name="Shirt", category="shirt", quantity=3)
         html = client.post("/items", data=data).text
-        self.assertIn(">(3)<", html)
+        self.assertIn(">3</span>", html)
         self.assertEqual(self.audit(), (3, 0, None, 1))
         key = client.get("/api/closet", headers=self.auth).json()["items"][0]["id"]
 
@@ -72,11 +86,11 @@ class WardrobeTests(unittest.TestCase):
             return client.post("/items/laundry", data={"ids": [key, key], "state": state})
 
         times = [f"2026-12-28T00:00:0{i}+00:00" for i in range(1, 5)]
-        with patch("closet.models.now", side_effect=times) as clock:
-            self.assertIn(">(2)<", mark("dirty").text)
+        with patch("closet.app.now", side_effect=times) as clock:
+            self.assertIn(">2</span>", mark("dirty").text)
             self.assertEqual(self.audit(), (2, 1, times[0], 2))
-            self.assertIn(">(3)<", mark("clean").text)
-            mark("clean")
+            self.assertIn(">3</span>", client.post("/laundry/wash-all").text)
+            client.post("/laundry/wash-all")
             self.assertEqual(self.audit(), (3, 0, times[0], 3))
             mark("dirty")
             self.assertEqual(self.audit(), (2, 1, times[1], 4))
@@ -86,7 +100,7 @@ class WardrobeTests(unittest.TestCase):
                 client.post("/outfits/suggest")
                 self.assertEqual([i.id for i in suggest.call_args.args[0]["shirt"]], [key])
                 mark("dirty")
-                self.assertIn(">(0)<", mark("dirty").text)
+                self.assertIn(">0</span>", mark("dirty").text)
                 mark("dirty")
                 self.assertEqual(self.audit(), (0, 3, times[3], 6))
                 client.post("/outfits/suggest")
@@ -94,7 +108,7 @@ class WardrobeTests(unittest.TestCase):
             self.assertEqual(clock.call_count, 4)
 
         client = self.client()
-        self.assertIn(">(0)<", client.get("/").text)
+        self.assertIn(">0</span>", client.get("/").text)
         detail = "/items/" + key
         for route in ("/", detail, "/api/closet"):
             response = client.get(route, headers=self.auth)
@@ -158,6 +172,17 @@ class WardrobeTests(unittest.TestCase):
 
         with patch("scripts.closet_mcp.httpx.get", side_effect=local_get):
             asyncio.run(exercise())
+
+    def test_context_and_layer_queries_use_active_wardrobe(self):
+        client = self.client()
+        client.post("/items", data=dict(name="Shell", category="overlayer", contexts=["gym", "lounge"],
+                                        size="XL", brand="Example", color="Black"))
+        client.post("/items", data=dict(name="Tee", category="underlayer", contexts=["gym"]))
+        for term in ("GYM", "lounge", "XL", "example"):
+            params = dict(q=term, category="overlayer")
+            page = client.get("/api/closet", headers=self.auth, params=params).json()
+            self.assertEqual([row["name"] for row in page["items"]], ["Shell"])
+        self.assertEqual(client.get("/api/closet?q=work", headers=self.auth).json()["items"], [])
 
     def test_query_after_change_and_pagination(self):
         client = self.client()

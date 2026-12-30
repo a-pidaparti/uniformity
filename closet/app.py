@@ -16,18 +16,17 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from closet import codex, weather
 from closet.models import Draft, Item, Outfit, OutfitItem, Photo, now
 from closet.photos import MAX_UPLOAD, PHOTO_TYPES, PhotoError, adjust_display, process_upload, stage_variants
-from closet.storage import CATEGORIES, SLOTS, make_engine, new_id, write_transaction
+from closet.storage import CATEGORIES, CONTEXTS, SLOTS, make_engine, new_id, write_transaction
 
 PACKAGE = Path(__file__).resolve().parent
 templates = Jinja2Templates(directory=str(PACKAGE / "templates"))
-CONTEXTS = ("work", "bar", "lounge", "gym", "other")
 templates.env.globals.update(categories=CATEGORIES, slots=SLOTS, contexts=CONTEXTS)
 
 
@@ -209,25 +208,27 @@ def create_app():
             db.execute(text("SELECT 1"))
         return {"status": "ok"}
 
+    def matches_term(term):
+        fields = (Item.name, Item.subtype, Item.brand, Item.tags, Item.color, Item.size)
+        matches = [field.icontains(term, autoescape=True) for field in fields]
+        matches.extend(getattr(Item, key) for key in CONTEXTS if term.casefold() in key)
+        return or_(*matches)
+
     @app.get("/")
     def closet(request: Request, q: str = "", category: str = "", state: str = ""):
         with Session(engine) as db:
             query = select(Item).order_by(Item.created_at.desc(), Item.id)
             if q.strip():
-                query = query.where(or_(*(
-                    field.icontains(q.strip(), autoescape=True)
-                    for field in (Item.name, Item.brand, Item.tags, Item.color, Item.size)
-                )))
+                query = query.where(matches_term(q.strip()))
             if category:
                 query = query.where(Item.category == category)
             query = query.where(Item.archived_at.is_not(None) if state == "archived" else Item.archived_at.is_(None))
-            if state == "clean":
-                query = query.where(Item.dirty_count < Item.quantity)
-            elif state == "dirty":
-                query = query.where(Item.dirty_count > 0)
+            if state in {"clean", "dirty"}:
+                query = query.where(Item.dirty_count > 0 if state == "dirty" else Item.dirty_count < Item.quantity)
             items = db.scalars(query).all()
+            dirty_total = db.scalar(select(func.sum(Item.dirty_count)).where(Item.archived_at.is_(None))) or 0
         return templates.TemplateResponse(
-            request, "closet.html", dict(items=items, q=q, category=category, state=state)
+            request, "closet.html", dict(items=items, q=q, category=category, state=state, dirty_total=dirty_total)
         )
 
     @app.get("/api/closet")
@@ -235,8 +236,7 @@ def create_app():
                   offset: int = Query(0, ge=0, le=MAX_QUANTITY), limit: int = Query(30, ge=1, le=100)):
         query = select(Item).where(Item.archived_at.is_(None)).order_by(Item.created_at.desc(), Item.id)
         if q.strip():
-            query = query.where(or_(*(field.icontains(q.strip(), autoescape=True)
-                                      for field in (Item.name, Item.subtype, Item.tags))))
+            query = query.where(matches_term(q.strip()))
         for field, value in ((Item.name, name), (Item.category, category), (Item.color, color)):
             if value.strip():
                 query = query.where(field.icontains(value.strip(), autoescape=True))
@@ -247,7 +247,7 @@ def create_app():
                            brand=item.brand, color=item.color, size=item.size, tags=item.tags,
                            quantity=item.quantity, clean_count=item.clean_count,
                            dirty_count=item.dirty_count, availability=item.availability,
-                           contexts=[key for key in CONTEXTS if getattr(item, key)])
+                           contexts=item.contexts)
                       for item in items[:limit]],
             "next_offset": offset + limit if len(items) > limit else None,
         }
@@ -414,18 +414,29 @@ def create_app():
                 attach_photo(db, item, staged)
         return redirect("/")
 
-    @app.post("/items/laundry")
-    def laundry(ids: Annotated[list[str], Form()], state: Annotated[str, Form()], back: Annotated[str, Form()] = ""):
-        if state not in {"clean", "dirty"}:
-            raise HTTPException(422, "Choose clean or dirty.")
+    @app.post("/laundry/wash-all")
+    def wash_all(request: Request):
         with write_transaction(engine) as db:
-            for item_id in set(ids):
-                item = load_row(db, Item, item_id)
-                if item.archived_at:
-                    raise HTTPException(409, "Restore the archived item before changing laundry status.")
-                item.mark_copy(dirty=state == "dirty")
-        path = f"/items/{ids[0]}" if back == "item" and len(ids) == 1 else "/"
-        return redirect(path)
+            db.execute(update(Item).where(Item.archived_at.is_(None), Item.dirty_count > 0)
+                       .values(dirty_count=0, revision=Item.revision + 1))
+        return redirect("/?" + request.url.query if request.url.query else "/")
+
+    @app.post("/items/laundry")
+    def laundry(request: Request, ids: Annotated[list[str], Form()], state: Annotated[str, Form()],
+                back: Annotated[str, Form()] = ""):
+        if state != "dirty" or len(set(ids)) != 1:
+            raise HTTPException(422, "Choose one item to mark dirty.")
+        with write_transaction(engine) as db:
+            item = load_row(db, Item, ids[0])
+            if item.archived_at:
+                raise HTTPException(409, "Restore the archived item before changing laundry status.")
+            if item.clean_count:
+                item.dirty_count += 1
+                item.last_dirty_at = now()
+                item.revision += 1
+        if back == "item":
+            return redirect(f"/items/{ids[0]}")
+        return redirect("/?" + request.url.query if request.url.query else "/")
 
     @app.post("/items/{item_id}")
     def save_item(
@@ -537,7 +548,8 @@ def create_app():
             for outfit, slot, item in rows:
                 picks = entries.setdefault(outfit, {})
                 if slot is not None:
-                    picks[slot] = item
+                    # Previously saved outfits used "layer" for the outer shirt.
+                    picks["overlayer" if slot == "layer" else slot] = item
         return templates.TemplateResponse(request, "outfits.html", dict(entries=entries.items()))
 
     # ponytail: the picker and Codex share the same eligibility rules.
@@ -582,9 +594,11 @@ def create_app():
         pants: Annotated[str, Form()] = "",
         shoes: Annotated[str, Form()] = "",
         watch: Annotated[str, Form()] = "",
-        layer: Annotated[str, Form()] = "",
+        overlayer: Annotated[str, Form()] = "",
+        underlayer: Annotated[str, Form()] = "",
     ):
-        picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch, layer=layer)
+        picks = dict(shirt=shirt, pants=pants, shoes=shoes, watch=watch,
+                     overlayer=overlayer, underlayer=underlayer)
         with Session(engine) as db:
             eligible = eligible_items(db)
         candidates = {

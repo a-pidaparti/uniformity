@@ -3,6 +3,16 @@
 Private, single-user web app for a locally stored wardrobe. This build includes
 inventory, photos, manual rotation and crop, laundry status, and saved outfits.
 Inventory entries support searchable sizes and a quantity for identical garments.
+Use Overlayers for overshirts, hoodies and quarter-zips, and Underlayers for
+basic tees or undershirts worn beneath another top. Outfits can pair a shirt
+with either layer or put an overlayer directly over an underlayer.
+Search by name, tag, context (such as Gym or Lounge), brand, size or color.
+Choose Clean to limit results to items with at least one clean copy.
+For multiple copies, the number on the photo shows how many are clean. Mark
+one copy dirty at a time. **Wash all dirty clothes** clears the entire active
+wardrobe’s laundry, including items hidden by filters. Archived items stay unchanged.
+Mixed items appear in both filters and remain available for outfits.
+Increasing quantity adds clean copies. Decreasing it removes clean copies first.
 New photos, including pasted images and replacements, go to the signed-in Codex
 CLI to identify the garment and generate a square catalog image on neutral gray.
 Check the preview against the original before saving. Only the generated image
@@ -21,12 +31,7 @@ the local forecast from Open-Meteo. The forecast and context are temporary.
 
 ## Laundry and closet audits
 
-On a multi-copy card, the number in parentheses is the clean count. Each
-laundry button moves one copy. Bulk cleaning moves one per selected garment.
-Mixed stacks appear in both filters and stay eligible for outfits until the
-last clean copy is gone. Edit Quantity to change the total owned. New copies
-start clean. Reducing the total removes clean copies first.
-
+Migration 0009 adds the missing audit column on early layer installations.
 Migration 0007 treats old dirty stacks as fully dirty. It leaves every old
 wear date unknown. For internal audits, query `item.last_dirty_at` (UTC ISO
 8601, nullable). Only a successful move to dirty updates it. For example,
@@ -54,7 +59,7 @@ Tailnet login is rejected. The request cannot select another account. Only
 active items are returned, including dirty ones. Drafts, notes, photos and
 audit timestamps stay private. See [the OpenAPI schema](closet-api.yaml).
 Omit filters to list everything. Combine case-insensitive substring filters
-`name`, `category`, `color` and `q` (name, subtype or tags). For example,
+`name`, `category`, `color` and `q` (name, subtype, brand, tags, color, size or context). For example,
 `/api/closet?q=jacket&color=black&limit=30`. Repeat with the returned
 `next_offset` as `offset` until null. An empty page has `items: []`.
 
@@ -63,7 +68,13 @@ Omit filters to list everything. Combine case-insensitive substring filters
 The optional [stdio bridge](scripts/closet_mcp.py) exposes one read-only MCP
 tool, `searchCloset`. It reads the main wardrobe's host and token from
 `.venv/compose.env` or environment overrides and only contacts loopback
-port 8080. Its tool schema is available through MCP `tools/list`.
+port 8080 by default. Its tool schema is available through MCP `tools/list`.
+
+To verify the connection locally before configuring a tunnel, install the development
+requirements and run `python -m scripts.check_closet_mcp` from the repository root.
+This check runs the real bridge over stdio against an isolated, temporary HTTP server
+and database. It never loads the deployed token or connects to the live wardrobe.
+It prints the results before and after adding, wearing and archiving a synthetic jacket.
 
 1. On the WSL host, install the bridge in a separate environment with
    `python3 -m venv .venv/bridge` and

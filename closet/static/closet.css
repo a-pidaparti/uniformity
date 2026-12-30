@@ -40,8 +40,7 @@ nav a[aria-current="page"] { text-decoration: underline; color: var(--ink); }
 .panel, .card, .empty { background: var(--card); border: 1px solid var(--line); border-radius: 0.65rem; }
 .panel { padding: 1.15rem; }
 .toolbar { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 0.75rem; margin-bottom: 1.35rem; }
-.bulk { margin: 0 0 0.85rem; }
-label { display: grid; gap: 0.3rem; font-size: 0.88rem; font-weight: 650; }
+.wash-all { color: #ace5bf; }
 :is(input:not([type=checkbox], [type=radio]), select, textarea), button, .button {
   font: inherit; min-height: 2.6rem; border: 1px solid #555e58; border-radius: 0.36rem;
   padding: 0.5em 0.75em; color: var(--ink); background: var(--card);
@@ -56,26 +55,30 @@ button:hover, .button:hover { background: #292e2b; }
 .primary:hover { background: var(--accent-hover); }
 .danger { color: #ff9892; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem; }
-.card { overflow: hidden; }
-.card-info { display: grid; gap: 0.45rem; padding: 0.9rem; }
+.card { display: flex; flex-direction: column; overflow: hidden; scroll-margin-top: 1rem; }
+.inventory-photo { display: block; position: relative; text-decoration: none; }
+.clean-count {
+  position: absolute; top: 0.5rem; left: 0.5rem; padding: 0.1rem 0.42rem;
+  font-size: 0.8125rem;
+  color: white; background: #101713e6; border: 1px solid #ffffff40; border-radius: 1rem;
+  font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.laundry { display: flex; flex-wrap: wrap; gap: 0.4rem; width: 100%; }
+.laundry p { flex-basis: 100%; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.laundry button { flex: 1 0 auto; min-height: 2.75rem; padding-inline: 0.45rem; }
+.laundry button:enabled { color: #ffc2a4; }
+.card-info { display: flex; flex-direction: column; flex: 1; gap: 0.45rem; padding: 0.9rem; }
+.card-info .laundry { margin-top: auto; padding-top: 0.25rem; }
+.card-info button { font-size: 0.85rem; }
 .card-info h2 a { color: var(--ink); text-decoration: none; }
 .card-info h2 a:hover { text-decoration: underline; }
-.card-meta, .card-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; flex-wrap: wrap; }
+.card-meta { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; flex-wrap: wrap; }
 .card-meta { color: var(--muted); font-size: 0.8rem; }
-.card-actions { margin-top: 0.25rem; }
-.card-actions button { font-size: 0.85rem; }
-.laundry { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.laundry p { width: 100%; }
-.clean-count {
-  position: absolute; top: 0.5rem; left: 0.5rem; color: var(--ink); background: #121412eb;
-  padding: 0.15rem 0.55rem; border-radius: 1rem; font-size: 0.9rem; font-weight: 650;
-}
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.photobox { position: relative; aspect-ratio: 5/4; background: #151816; display: grid; place-items: center; color: var(--muted); overflow: hidden; font-size: 0.8rem; }
+.photobox { aspect-ratio: 5/4; background: #151816; display: grid; place-items: center; color: var(--muted); overflow: hidden; font-size: 0.8rem; }
 .photobox img { width: 100%; height: 100%; object-fit: contain; padding: 0.35rem; }
-.check { display: flex; align-items: center; }
 .status { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 1rem; font-size: 0.8rem; font-weight: 650; white-space: nowrap; }
 .clean { color: #ace5bf; background: #213b2b; }
+.mixed { color: #ffe2a0; background: #40351c; }
 .dirty { color: #ffc2a4; background: #422b23; }
 .archived { color: #c7ccc6; background: #303531; }
 .empty { padding: 2.75rem 1.2rem; text-align: center; }
@@ -108,7 +111,11 @@ legend small { font-weight: 500; color: var(--muted); }
   nav { gap: 0.9rem; }
   .heading { flex-wrap: wrap; margin-top: 1.85rem; }
   .toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .toolbar > label:first-child { grid-column: 1/-1; }
+  .toolbar > label:first-child, .toolbar > button { grid-column: 1/-1; }
+  .heading .photo-actions:has(.wash-all) { width: 100%; }
+  .photo-actions form:has(.wash-all) { flex-basis: 100%; }
+  .wash-all { width: 100%; }
+  .photo-actions:has(.wash-all) .button { flex: 1; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
   .card-info, .panel { padding: 0.75rem; }
   .detail { grid-template-columns: 1fr; }

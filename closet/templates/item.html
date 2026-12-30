@@ -1,11 +1,11 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import laundry_buttons, laundry_status, photo, garment_fields %}
+{% from 'macros.html' import photo, garment_fields, laundry %}
 {% block title %}{{ item.name if item else 'Add item' }} · Closet{% endblock %}
 {% block content %}
 <a class="back" href="/">← Inventory</a>
 <header class="heading">
   <h1>{{ item.name if item else 'Add item' }}</h1>
-  {% if item %}{{ laundry_status(item) }}{% endif %}
+  {% if item %}<span class="status {{ item.availability|lower }}">{{ item.availability }}</span>{% endif %}
 </header>
 <div class="detail">
   <form class="panel form-stack" action="{{ '/items/' ~ item.id if item else '/items' }}" method="post" enctype="multipart/form-data">
@@ -42,12 +42,7 @@
         <div>{{ photo(item, 'display') }}<a class="button photo-edit" href="/items/{{ item.id }}/photo">Adjust photo</a></div>
       {% endif %}
       {% if not item.archived_at %}
-        <form class="panel laundry" action="/items/laundry" method="post">
-          <input type="hidden" name="ids" value="{{ item.id }}">
-          <input type="hidden" name="back" value="item">
-          {% if item.quantity > 1 %}<p>{{ item.clean_count }} clean · {{ item.dirty_count }} dirty</p>{% endif %}
-          {{ laundry_buttons(item) }}
-        </form>
+        {{ laundry(item, '/items/laundry', true) }}
       {% endif %}
       <form class="panel form-stack" action="/items/{{ item.id }}/membership" method="post">
         <input type="hidden" name="revision" value="{{ item.revision }}">

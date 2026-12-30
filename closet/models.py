@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import JSON, CheckConstraint, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from closet.storage import new_id
+from closet.storage import CONTEXTS, new_id
 
 
 def now():
@@ -17,8 +17,8 @@ class Base(DeclarativeBase):
 class Item(Base):
     __tablename__ = "item"
     __table_args__ = (
-        CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch')"),
         CheckConstraint("dirty_count BETWEEN 0 AND quantity"),
+        CheckConstraint("category IN ('shirt', 'pants', 'shoes', 'watch', 'overlayer', 'underlayer')"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
@@ -44,26 +44,20 @@ class Item(Base):
     created_at: Mapped[str] = mapped_column(default=now)
 
     @property
+    def contexts(self):
+        return [key for key in CONTEXTS if getattr(self, key)]
+
+    @property
     def clean_count(self):
         return self.quantity - self.dirty_count
-
-    def mark_copy(self, *, dirty: bool):
-        if dirty:
-            if not self.clean_count:
-                return
-            self.dirty_count += 1
-            self.last_dirty_at = now()
-        else:
-            if not self.dirty_count:
-                return
-            self.dirty_count -= 1
-        self.revision += 1
 
     @property
     def availability(self):
         if self.archived_at:
             return "Archived"
-        return "Clean" if self.clean_count else "Dirty"
+        if not self.clean_count:
+            return "Dirty"
+        return "Mixed" if self.dirty_count else "Clean"
 
 
 class Draft(Base):
