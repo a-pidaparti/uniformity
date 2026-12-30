@@ -59,7 +59,7 @@ Tailnet login is rejected. The request cannot select another account. Only
 active items are returned, including dirty ones. Drafts, notes, photos and
 audit timestamps stay private. See [the OpenAPI schema](closet-api.yaml).
 Omit filters to list everything. Combine case-insensitive substring filters
-`name`, `category`, `color` and `q` (name, subtype or tags). For example,
+`name`, `category`, `color` and `q` (name, subtype, brand, tags, color, size or context). For example,
 `/api/closet?q=jacket&color=black&limit=30`. Repeat with the returned
 `next_offset` as `offset` until null. An empty page has `items: []`.
 
@@ -68,7 +68,13 @@ Omit filters to list everything. Combine case-insensitive substring filters
 The optional [stdio bridge](scripts/closet_mcp.py) exposes one read-only MCP
 tool, `searchCloset`. It reads the main wardrobe's host and token from
 `.venv/compose.env` or environment overrides and only contacts loopback
-port 8080. Its tool schema is available through MCP `tools/list`.
+port 8080 by default. Its tool schema is available through MCP `tools/list`.
+
+To verify the connection locally before configuring a tunnel, install the development
+requirements and run `python -m scripts.check_closet_mcp` from the repository root.
+This check runs the real bridge over stdio against an isolated, temporary HTTP server
+and database. It never loads the deployed token or connects to the live wardrobe.
+It prints the results before and after adding, wearing and archiving a synthetic jacket.
 
 1. On the WSL host, install the bridge in a separate environment with
    `python3 -m venv .venv/bridge` and

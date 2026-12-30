@@ -208,16 +208,18 @@ def create_app():
             db.execute(text("SELECT 1"))
         return {"status": "ok"}
 
+    def matches_term(term):
+        fields = (Item.name, Item.subtype, Item.brand, Item.tags, Item.color, Item.size)
+        matches = [field.icontains(term, autoescape=True) for field in fields]
+        matches.extend(getattr(Item, key) for key in CONTEXTS if term.casefold() in key)
+        return or_(*matches)
+
     @app.get("/")
     def closet(request: Request, q: str = "", category: str = "", state: str = ""):
         with Session(engine) as db:
             query = select(Item).order_by(Item.created_at.desc(), Item.id)
-            term = q.strip()
-            if term:
-                matches = [field.icontains(term, autoescape=True)
-                           for field in (Item.name, Item.brand, Item.tags, Item.color, Item.size)]
-                matches.extend(getattr(Item, key) for key in CONTEXTS if term.casefold() in key)
-                query = query.where(or_(*matches))
+            if q.strip():
+                query = query.where(matches_term(q.strip()))
             if category:
                 query = query.where(Item.category == category)
             query = query.where(Item.archived_at.is_not(None) if state == "archived" else Item.archived_at.is_(None))
@@ -234,8 +236,7 @@ def create_app():
                   offset: int = Query(0, ge=0, le=MAX_QUANTITY), limit: int = Query(30, ge=1, le=100)):
         query = select(Item).where(Item.archived_at.is_(None)).order_by(Item.created_at.desc(), Item.id)
         if q.strip():
-            query = query.where(or_(*(field.icontains(q.strip(), autoescape=True)
-                                      for field in (Item.name, Item.subtype, Item.tags))))
+            query = query.where(matches_term(q.strip()))
         for field, value in ((Item.name, name), (Item.category, category), (Item.color, color)):
             if value.strip():
                 query = query.where(field.icontains(value.strip(), autoescape=True))

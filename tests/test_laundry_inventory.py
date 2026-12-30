@@ -173,6 +173,17 @@ class WardrobeTests(unittest.TestCase):
         with patch("scripts.closet_mcp.httpx.get", side_effect=local_get):
             asyncio.run(exercise())
 
+    def test_context_and_layer_queries_use_active_wardrobe(self):
+        client = self.client()
+        client.post("/items", data=dict(name="Shell", category="overlayer", contexts=["gym", "lounge"],
+                                        size="XL", brand="Example", color="Black"))
+        client.post("/items", data=dict(name="Tee", category="underlayer", contexts=["gym"]))
+        for term in ("GYM", "lounge", "XL", "example"):
+            params = dict(q=term, category="overlayer")
+            page = client.get("/api/closet", headers=self.auth, params=params).json()
+            self.assertEqual([row["name"] for row in page["items"]], ["Shell"])
+        self.assertEqual(client.get("/api/closet?q=work", headers=self.auth).json()["items"], [])
+
     def test_query_after_change_and_pagination(self):
         client = self.client()
 
